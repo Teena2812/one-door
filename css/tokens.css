@@ -1,0 +1,159 @@
+/* One Door — Colour System & Design Tokens (UI/UX Blueprint Part 2) */
+:root {
+  /* 60% dominant surfaces */
+  --bg: #F8F6F1;
+  --surface: #FFFFFF;
+  --surface-subtle: #EFECE4;
+  --popover: #FFFFFF;
+
+  /* 30% secondary structure */
+  --text: #1B2430;
+  --text-muted: #5B6573;
+  --border: #DDD8CC;
+  --border-strong: #858C97;
+  --disabled-text: #9AA1AB;
+  --disabled-bg: #ECE9E1;
+
+  /* 10% primary accent */
+  --accent: #0E5A58;
+  --accent-hover: #0A4A48;
+  --accent-pressed: #083C3A;
+  --on-accent: #FFFFFF;
+  --accent-tint: #E3F0EE;
+  --focus-ring: #2F8F89;
+
+  /* Semantic & status */
+  --success: #2F6B4F;
+  --success-bg: #E4F1EA;
+  --warning: #8A5A12;
+  --warning-bg: #F7EBD3;
+  --error: #A23B3B;
+  --error-bg: #F6E1DF;
+  --info: #2F5F8F;
+  --info-bg: #E1ECF6;
+
+  /* Staff-only priority */
+  --priority-high: #9A4A1B;
+  --priority-high-bg: #F7E3D6;
+  --priority-low: #44546A;
+  --priority-low-bg: #E6EAEE;
+
+  /* Chart palette */
+  --chart-1: #0E5A58;
+  --chart-2: #B58A45;
+  --chart-3: #3E6A94;
+  --chart-4: #B5654A;
+  --chart-5: #7A9A7E;
+  --chart-other: #8A93A0;
+
+  /* Elevation */
+  --shadow-raised: 0 1px 2px rgba(27, 36, 48, 0.06);
+  --shadow-overlay: 0 12px 32px rgba(27, 36, 48, 0.14);
+  --scrim: rgba(27, 36, 48, 0.40);
+
+  /* Typography */
+  --font-display: 'Fraunces', Georgia, serif;
+  --font-ui: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-hi: 'Noto Sans Devanagari', 'Inter', system-ui, sans-serif;
+  --font-mono: ui-monospace, 'SFMono-Regular', Consolas, monospace;
+
+  /* Radii & Motion */
+  --r-control: 12px;
+  --r-card: 16px;
+  --r-sheet: 24px;
+  --ease: cubic-bezier(0.2, 0, 0, 1);
+}
+
+:root[data-theme="dark"] {
+  --bg: #0E1517;
+  --surface: #151E21;
+  --surface-subtle: #111A1D;
+  --popover: #1D292D;
+
+  --text: #E8ECEA;
+  --text-muted: #A3AFB3;
+  --border: #2A383D;
+  --border-strong: #657A82;
+  --disabled-text: #5F6D72;
+  --disabled-bg: #1A2326;
+
+  --accent: #5CC2B8;
+  --accent-hover: #75D1C8;
+  --accent-pressed: #48AFA5;
+  --on-accent: #06201E;
+  --accent-tint: #16302E;
+  --focus-ring: #5CC2B8;
+
+  --success: #7CCBA0;
+  --success-bg: #15291F;
+  --warning: #E0B35E;
+  --warning-bg: #2D2410;
+  --error: #E88E8E;
+  --error-bg: #301717;
+  --info: #7FB2E5;
+  --info-bg: #14263A;
+
+  --priority-high: #E8A070;
+  --priority-high-bg: #2E1D12;
+  --priority-low: #B4C0CF;
+  --priority-low-bg: #1B232C;
+
+  --chart-1: #5CC2B8;
+  --chart-2: #D4AE66;
+  --chart-3: #7FA6D1;
+  --chart-4: #D98B70;
+  --chart-5: #9DBBA2;
+  --chart-other: #8A93A0;
+
+  --shadow-raised: 0 1px 2px rgba(0, 0, 0, 0.40);
+  --shadow-overlay: 0 12px 32px rgba(0, 0, 0, 0.55);
+  --scrim: rgba(0, 0, 0, 0.60);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0E1517;
+    --surface: #151E21;
+    --surface-subtle: #111A1D;
+    --popover: #1D292D;
+
+    --text: #E8ECEA;
+    --text-muted: #A3AFB3;
+    --border: #2A383D;
+    --border-strong: #657A82;
+    --disabled-text: #5F6D72;
+    --disabled-bg: #1A2326;
+
+    --accent: #5CC2B8;
+    --accent-hover: #75D1C8;
+    --accent-pressed: #48AFA5;
+    --on-accent: #06201E;
+    --accent-tint: #16302E;
+    --focus-ring: #5CC2B8;
+
+    --success: #7CCBA0;
+    --success-bg: #15291F;
+    --warning: #E0B35E;
+    --warning-bg: #2D2410;
+    --error: #E88E8E;
+    --error-bg: #301717;
+    --info: #7FB2E5;
+    --info-bg: #14263A;
+
+    --priority-high: #E8A070;
+    --priority-high-bg: #2E1D12;
+    --priority-low: #B4C0CF;
+    --priority-low-bg: #1B232C;
+
+    --chart-1: #5CC2B8;
+    --chart-2: #D4AE66;
+    --chart-3: #7FA6D1;
+    --chart-4: #D98B70;
+    --chart-5: #9DBBA2;
+    --chart-other: #8A93A0;
+
+    --shadow-raised: 0 1px 2px rgba(0, 0, 0, 0.40);
+    --shadow-overlay: 0 12px 32px rgba(0, 0, 0, 0.55);
+    --scrim: rgba(0, 0, 0, 0.60);
+  }
+}

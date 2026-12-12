@@ -1,0 +1,16 @@
+{
+  "name": "One Door — Student Support & Routing",
+  "short_name": "One Door",
+  "description": "Calm, student-first front door to university support.",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#F8F6F1",
+  "theme_color": "#0E5A58",
+  "icons": [
+    {
+      "src": "./assets/door-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}

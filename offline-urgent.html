@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>One Door — Urgent Support (Offline Available)</title>
+  <link rel="icon" href="./assets/door-icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="./css/tokens.css">
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--font-ui);
+      font-size: 16px;
+      line-height: 1.5;
+      padding: 20px;
+      display: flex;
+      justify-content: center;
+      align-items: flex-start;
+    }
+    .sheet {
+      width: 100%;
+      max-width: 460px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--r-card);
+      padding: 24px;
+      margin-top: 16px;
+    }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: var(--accent-tint);
+      color: var(--accent);
+      font-size: 13px;
+      font-weight: 600;
+      margin-bottom: 16px;
+    }
+    h1 {
+      font-family: var(--font-display);
+      font-weight: 600;
+      font-size: 28px;
+      line-height: 1.25;
+      margin: 0 0 12px;
+    }
+    p {
+      margin: 0 0 16px;
+      color: var(--text-muted);
+    }
+    .btn-call {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      width: 100%;
+      min-height: 64px;
+      padding: 14px 18px;
+      text-align: center;
+      background: var(--accent);
+      color: var(--on-accent);
+      border-radius: var(--r-control);
+      text-decoration: none;
+      font-weight: 600;
+      font-size: 17px;
+      margin-bottom: 12px;
+    }
+    .btn-call:hover { background: var(--accent-hover); }
+    .btn-sec {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      width: 100%;
+      min-height: 52px;
+      padding: 12px 18px;
+      text-align: center;
+      background: var(--surface);
+      color: var(--accent);
+      border: 1px solid var(--border-strong);
+      border-radius: var(--r-control);
+      text-decoration: none;
+      font-weight: 600;
+      margin-bottom: 12px;
+    }
+    .note {
+      font-size: 14px;
+      color: var(--text-muted);
+      border-top: 1px solid var(--border);
+      padding-top: 14px;
+      margin-top: 16px;
+    }
+    .back-link {
+      display: inline-block;
+      margin-top: 16px;
+      color: var(--accent);
+      font-weight: 500;
+      text-decoration: underline;
+    }
+  </style>
+</head>
+<body>
+  <main class="sheet">
+    <div class="badge">Cached for offline use · Sample contacts</div>
+    <h1>Let us get you to a person now.</h1>
+    <p>You do not have to sign in, answer questions, or wait for a form. Use the direct contacts below right away.</p>
+    <a class="btn-call" href="tel:+9118005990019">Call 24/7 Campus Crisis Line (Sample: 1800-599-0019)</a>
+    <a class="btn-sec" href="sms:+919999000112">Text / SMS Campus Duty Support (Sample: 99990-00112)</a>
+    <a class="btn-sec" href="tel:112">Immediate danger: Call local emergency (112)</a>
+    <p class="note">
+      Note: Phone numbers shown here are prototype placeholders until verified by the university. This page is saved on your device so it stays reachable even without an internet connection.
+    </p>
+    <a class="back-link" href="./index.html">Return to One Door</a>
+  </main>
+</body>
+</html>

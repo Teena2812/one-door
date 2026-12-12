@@ -1,0 +1,395 @@
+// Post-approval Student Workspace: 3 bottom tabs (Case, Support, You)
+import { t, getLang, setLang } from '../locales/index.js';
+import { SERVICE_DIRECTORY, SERVICE_DIRECTORY_OWNER, TIPS } from '../config/rules.config.js';
+import {
+  getStudentCases,
+  addCaseMessage,
+  recordDay2Response,
+  reopenCase,
+  closeCaseByStudent,
+  deleteDraft,
+  appendAudit,
+} from '../core/caseService.js';
+import { getSession, signOut } from '../core/identityService.js';
+import {
+  esc,
+  doorSvg,
+  statusPill,
+  iconClock,
+  iconCheck,
+  iconAlert,
+  showToast,
+} from '../ui/components.js';
+
+export function renderStudentWorkspace(container, {
+  activeTab = 'case',
+  navigate,
+  routeState = {},
+  openUrgent,
+  onQuickExit,
+  refresh,
+  getTheme,
+  setTheme,
+}) {
+  const session = getSession();
+  let selectedCaseId = routeState.activeCaseId || null;
+
+  function draw() {
+    const myCases = getStudentCases(session.id);
+    if (!selectedCaseId || !myCases.some((c) => c.id === selectedCaseId)) {
+      selectedCaseId = myCases[0]?.id || null;
+    }
+    const activeCase = myCases.find((c) => c.id === selectedCaseId) || null;
+
+    let tabBody = '';
+
+    if (activeTab === 'case') {
+      if (!activeCase) {
+        tabBody = `
+          <div class="card stack-16" style="text-align:center;padding:36px 24px;justify-items:center;">
+            ${doorSvg(false)}
+            <h1 class="student-heading" style="font-size:26px;line-height:34px;" tabindex="-1">${esc(t('tracker.emptyTitle'))}</h1>
+            <p class="small muted" style="max-width:40ch;">${esc(t('tracker.emptyBody'))}</p>
+            <button type="button" class="btn-primary" id="empty-start-btn">${esc(t('tracker.emptyCta'))}</button>
+          </div>
+        `;
+      } else {
+        const stages = ['Received', 'Assigned', 'In touch', 'In progress', 'Resolved'];
+        const curStageIdx = activeCase.status === 'Closed'
+          ? 4
+          : Math.max(0, stages.indexOf(activeCase.status));
+
+        tabBody = `
+          <div class="stack-24">
+            ${myCases.length > 1 ? `
+              <div class="row-wrap">
+                ${myCases.map((c) => `
+                  <button type="button" class="choice-chip${c.id === activeCase.id ? ' selected' : ''}" data-pick-case="${esc(c.id)}">
+                    <span class="mono">${esc(c.id)}</span> · <span>${esc(c.primaryCategory)}</span>
+                  </button>
+                `).join('')}
+              </div>
+            ` : ''}
+
+            <div class="card-raised stack-12">
+              <div class="row-between">
+                <span class="mono" style="font-weight:600;font-size:15px;">${esc(activeCase.id)}</span>
+                ${statusPill(activeCase.status, t(`tracker.stages.${activeCase.status}`))}
+              </div>
+              <h1 class="student-heading" style="font-size:24px;line-height:32px;" tabindex="-1">
+                ${esc(activeCase.coordinator)} · ${esc(activeCase.teams.join(' & '))}
+              </h1>
+              <div class="card-subtle" style="padding:12px 14px;">
+                <div class="row-between">
+                  <span class="small muted">${esc(t('tracker.nextDate'))}</span>
+                  <strong class="small">${esc(activeCase.nextDateText)}</strong>
+                </div>
+                <div class="small muted" style="margin-top:4px;">${esc(activeCase.nextStep)}</div>
+              </div>
+
+              ${activeCase.subTasks && activeCase.subTasks.length > 1 ? `
+                <div class="stack-8">
+                  ${activeCase.subTasks.map((st) => `
+                    <div class="row-between small" style="padding:6px 0;border-top:1px solid var(--border);">
+                      <span><strong>${esc(st.team)}</strong> · ${esc(st.owner)}</span>
+                      ${statusPill(st.status, t(`tracker.stages.${st.status}`))}
+                    </div>
+                  `).join('')}
+                </div>
+              ` : ''}
+            </div>
+
+            ${activeCase.escalated && activeCase.status !== 'Closed' ? `
+              <div class="banner warning">
+                ${iconAlert()}
+                <span>${esc(t('tracker.escalatedBanner'))}</span>
+              </div>
+            ` : ''}
+
+            ${activeCase.status === 'Closed' ? `
+              <div class="banner success">
+                ${iconCheck()}
+                <span>${esc(t('tracker.closedBanner'))}</span>
+              </div>
+            ` : ''}
+
+            ${activeCase.status === 'Resolved' ? `
+              <div class="card-raised stack-12" style="border:2px solid var(--accent);">
+                <strong style="font-size:17px;">${esc(t('tracker.resolvedTitle'))}</strong>
+                <div class="row-wrap">
+                  <button type="button" class="btn-primary" id="resolved-yes">${esc(t('tracker.resolvedYes'))}</button>
+                  <button type="button" class="btn-secondary" id="resolved-no">${esc(t('tracker.resolvedNo'))}</button>
+                </div>
+              </div>
+            ` : ''}
+
+            ${activeCase.status !== 'Closed' && activeCase.status !== 'Resolved' && activeCase.day2?.contactAnswered == null ? `
+              <div class="card stack-12">
+                <strong class="small">${esc(t('tracker.day2Title'))}</strong>
+                <div class="row-wrap">
+                  <button type="button" class="btn-secondary" style="min-height:44px;padding:6px 14px;font-size:14px;" id="day2-yes">${esc(t('tracker.day2Yes'))}</button>
+                  <button type="button" class="btn-secondary" style="min-height:44px;padding:6px 14px;font-size:14px;" id="day2-no">${esc(t('tracker.day2No'))}</button>
+                  <button type="button" class="btn-text" style="min-height:44px;font-size:14px;" id="day2-nothelped">${esc(t('tracker.day2NotHelped'))}</button>
+                </div>
+              </div>
+            ` : ''}
+
+            ${activeCase.day2?.contactAnswered === 'yes' && activeCase.day2?.outcomeAnswered == null && activeCase.status !== 'Closed' ? `
+              <div class="card stack-12">
+                <strong class="small">${esc(t('tracker.day2OutcomeTitle'))}</strong>
+                <div class="row-wrap">
+                  <button type="button" class="btn-secondary" style="min-height:44px;padding:6px 14px;font-size:14px;" id="day2-outcome-yes">${esc(t('tracker.day2OutcomeYes'))}</button>
+                  <button type="button" class="btn-text" style="min-height:44px;font-size:14px;" id="day2-outcome-no">${esc(t('tracker.day2OutcomeNo'))}</button>
+                </div>
+              </div>
+            ` : ''}
+
+            <!-- Timeline -->
+            <div class="card stack-12">
+              <strong class="small">${esc(t('tracker.timelineTitle'))}</strong>
+              <div class="timeline">
+                ${stages.map((st, idx) => {
+                  const cls = idx < curStageIdx ? 'done' : idx === curStageIdx ? 'current' : '';
+                  const matchingHist = idx <= curStageIdx ? [...activeCase.history].reverse().find((h) => h.status === st) : null;
+                  const stageLabel = t(`tracker.stages.${st}`) || st;
+                  return `
+                    <div class="tl-item ${cls}">
+                      <div class="tl-rail"><span class="tl-dot"></span><span class="tl-line"></span></div>
+                      <div>
+                        <div class="tl-title">${esc(stageLabel)}</div>
+                        ${matchingHist ? `<div class="tl-meta">${esc(matchingHist.by)} · ${new Date(matchingHist.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</div>` : ''}
+                      </div>
+                    </div>
+                  `;
+                }).join('')}
+              </div>
+            </div>
+
+            <!-- In-app Messages -->
+            <div class="card stack-12">
+              <div class="row-between">
+                <strong class="small">${esc(t('tracker.messagesTitle'))}</strong>
+                <button type="button" class="btn-quiet" style="min-height:36px;font-size:12px;" id="msg-report-btn">${esc(t('tracker.reportBlock'))}</button>
+              </div>
+              <div class="msg-list">
+                ${activeCase.messages.length === 0 ? `<p class="small muted">${esc(t('tracker.noMessages'))}</p>` : activeCase.messages.map((m) => `
+                  <div class="msg-bubble ${m.from === 'student' ? 'mine' : ''}">
+                    <div class="caption" style="margin-bottom:2px;">${esc(m.author)}</div>
+                    <div>${esc(m.text)}</div>
+                  </div>
+                `).join('')}
+              </div>
+              ${activeCase.status !== 'Closed' ? `
+                <form id="stu-msg-form" style="display:flex;gap:8px;">
+                  <input id="stu-msg-input" class="input" type="text" placeholder="${esc(t('tracker.msgPlaceholder'))}">
+                  <button type="submit" class="btn-primary" style="flex:none;">${esc(t('tracker.sendMsg'))}</button>
+                </form>
+              ` : ''}
+            </div>
+
+            ${activeCase.status !== 'Closed' ? `
+              <div class="row-between">
+                <button type="button" class="btn-secondary" id="case-reopen-btn">${esc(t('tracker.didNotHelpBtn'))}</button>
+                <button type="button" class="btn-text" id="case-close-btn">${esc(t('tracker.closeCaseBtn'))}</button>
+              </div>
+            ` : ''}
+          </div>
+        `;
+      }
+    } else if (activeTab === 'support') {
+      tabBody = `
+        <div class="stack-24">
+          <div>
+            <h1 class="student-heading" style="font-size:28px;line-height:36px;" tabindex="-1">${esc(t('support.title'))}</h1>
+            <p class="small muted">${esc(t('support.subtitle'))}</p>
+          </div>
+
+          <div class="card-raised stack-12">
+            <strong>${esc(t('support.urgentCardTitle'))}</strong>
+            <p class="small muted">${esc(t('support.urgentCardBody'))}</p>
+            <button type="button" class="btn-primary" id="sup-urgent-btn">${esc(t('support.urgentBtn'))}</button>
+          </div>
+
+          <div class="card stack-12">
+            <strong>${esc(t('support.fallbacksTitle'))}</strong>
+            <ul class="stack-8" style="margin:0;padding-left:18px;">
+              <li class="small">${esc(t('tips.Money') || TIPS.Money)}</li>
+              <li class="small">${esc(t('tips.Studies') || TIPS.Studies)}</li>
+              <li class="small">${esc(t('tips.default') || TIPS.default)}</li>
+            </ul>
+          </div>
+
+          <div class="stack-12">
+            <div>
+              <strong>${esc(t('support.directoryTitle'))}</strong>
+              <p class="caption">${esc(t('support.directoryOwner'))} ${esc(SERVICE_DIRECTORY_OWNER)}</p>
+            </div>
+            <div class="stack-8">
+              ${SERVICE_DIRECTORY.map((d) => `
+                <div class="card" style="padding:14px 16px;">
+                  <div class="row-between">
+                    <strong class="small">${esc(d.name)}</strong>
+                    <span class="caption">${esc(d.hours)}</span>
+                  </div>
+                  <p class="caption" style="margin-top:4px;">${esc(d.handles)} · Lead: ${esc(d.lead)}</p>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+        </div>
+      `;
+    } else if (activeTab === 'you') {
+      const lang = getLang();
+      const theme = getTheme();
+      tabBody = `
+        <div class="stack-24">
+          <h1 class="student-heading" style="font-size:28px;line-height:36px;" tabindex="-1">${esc(t('you.title'))}</h1>
+
+          <div class="card stack-12">
+            <strong class="small">${esc(t('you.languageLabel'))}</strong>
+            <div class="segmented-row">
+              <button type="button" class="choice-chip${lang === 'en' ? ' selected' : ''}" style="justify-content:center;" data-you-lang="en">EN</button>
+              <button type="button" class="choice-chip${lang === 'hi' ? ' selected' : ''}" style="justify-content:center;" data-you-lang="hi">हिन्दी</button>
+              <button type="button" class="choice-chip${lang === 'hinglish' ? ' selected' : ''}" style="justify-content:center;" data-you-lang="hinglish">Hinglish</button>
+            </div>
+          </div>
+
+          <div class="card stack-12">
+            <strong class="small">${esc(t('you.themeLabel'))}</strong>
+            <div class="segmented-row">
+              <button type="button" class="choice-chip${theme === 'light' ? ' selected' : ''}" style="justify-content:center;" data-theme="light">${esc(t('you.themeLight'))}</button>
+              <button type="button" class="choice-chip${theme === 'dark' ? ' selected' : ''}" style="justify-content:center;" data-theme="dark">${esc(t('you.themeDark'))}</button>
+              <button type="button" class="choice-chip${theme === 'system' ? ' selected' : ''}" style="justify-content:center;" data-theme="system">${esc(t('you.themeSystem'))}</button>
+            </div>
+          </div>
+
+          <div class="card stack-12">
+            <strong class="small">${esc(t('you.sharedPhoneTitle'))}</strong>
+            <p class="small muted">${esc(t('you.sharedPhoneBody'))}</p>
+            <button type="button" class="btn-secondary" id="you-quick-exit">${esc(t('you.quickExitBtn'))}</button>
+          </div>
+
+          <div class="card stack-12">
+            <strong class="small">${esc(t('you.consentTitle'))}</strong>
+            <p class="small muted">${esc(t('you.consentBody'))}</p>
+            <div class="row-wrap">
+              <button type="button" class="btn-secondary" id="you-delete-drafts">${esc(t('you.deleteAllBtn'))}</button>
+              <button type="button" class="btn-quiet" id="you-signout">${esc(t('you.signOutBtn'))}</button>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    container.innerHTML = `
+      <div class="student-app-shell screen-enter">${tabBody}</div>
+      <nav class="bottom-nav" aria-label="Student navigation">
+        <div class="bottom-nav-inner">
+          <button type="button" class="tab-btn" data-nav-tab="/case" aria-current="${activeTab === 'case' ? 'page' : 'false'}">
+            ${iconClock()}<span>${esc(t('nav.tabCase'))}</span>
+          </button>
+          <button type="button" class="tab-btn" data-nav-tab="/support" aria-current="${activeTab === 'support' ? 'page' : 'false'}">
+            ${iconAlert()}<span>${esc(t('nav.tabSupport'))}</span>
+          </button>
+          <button type="button" class="tab-btn" data-nav-tab="/you" aria-current="${activeTab === 'you' ? 'page' : 'false'}">
+            ${iconCheck()}<span>${esc(t('nav.tabYou'))}</span>
+          </button>
+        </div>
+      </nav>
+    `;
+
+    container.querySelectorAll('[data-nav-tab]').forEach((b) => {
+      b.addEventListener('click', () => navigate(b.dataset.navTab));
+    });
+    container.querySelector('#empty-start-btn')?.addEventListener('click', () => navigate('/checkin', { fresh: true }));
+    container.querySelectorAll('[data-pick-case]').forEach((b) => {
+      b.addEventListener('click', () => {
+        selectedCaseId = b.dataset.pickCase;
+        draw();
+      });
+    });
+
+    if (activeCase) {
+      container.querySelector('#day2-yes')?.addEventListener('click', () => {
+        recordDay2Response(activeCase.id, { type: 'contact', answer: 'yes' });
+        draw();
+      });
+      container.querySelector('#day2-no')?.addEventListener('click', () => {
+        recordDay2Response(activeCase.id, { type: 'contact', answer: 'no' });
+        showToast(t('tracker.day2NoReply'));
+        draw();
+      });
+      container.querySelector('#day2-nothelped')?.addEventListener('click', () => {
+        recordDay2Response(activeCase.id, { type: 'contact', answer: 'not-helped' });
+        showToast(t('tracker.reopenToast'));
+        draw();
+      });
+      container.querySelector('#day2-outcome-yes')?.addEventListener('click', () => {
+        recordDay2Response(activeCase.id, { type: 'outcome', answer: 'yes' });
+        draw();
+      });
+      container.querySelector('#day2-outcome-no')?.addEventListener('click', () => {
+        recordDay2Response(activeCase.id, { type: 'outcome', answer: 'no' });
+        showToast(t('tracker.reopenToast'));
+        draw();
+      });
+      container.querySelector('#resolved-yes')?.addEventListener('click', () => {
+        closeCaseByStudent(activeCase.id);
+        draw();
+      });
+      container.querySelector('#resolved-no')?.addEventListener('click', () => {
+        reopenCase(activeCase.id, 'Student clicked Not yet on Resolved screen');
+        showToast(t('tracker.reopenToast'));
+        draw();
+      });
+      container.querySelector('#case-reopen-btn')?.addEventListener('click', () => {
+        reopenCase(activeCase.id);
+        showToast(t('tracker.reopenToast'));
+        draw();
+      });
+      container.querySelector('#case-close-btn')?.addEventListener('click', () => {
+        closeCaseByStudent(activeCase.id);
+        draw();
+      });
+      container.querySelector('#msg-report-btn')?.addEventListener('click', () => {
+        appendAudit({ actor: session.id, action: 'conversation_reported', target: activeCase.id });
+        showToast(t('tracker.reportDone'));
+      });
+      container.querySelector('#stu-msg-form')?.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const inp = container.querySelector('#stu-msg-input');
+        const txt = inp?.value.trim();
+        if (!txt) return;
+        addCaseMessage(activeCase.id, { from: 'student', author: session.name, text: txt });
+        draw();
+      });
+    }
+
+    container.querySelector('#sup-urgent-btn')?.addEventListener('click', openUrgent);
+
+    container.querySelectorAll('[data-you-lang]').forEach((b) => {
+      b.addEventListener('click', () => {
+        setLang(b.dataset.youLang);
+        refresh?.();
+      });
+    });
+    container.querySelectorAll('[data-theme]').forEach((b) => {
+      b.addEventListener('click', () => {
+        setTheme(b.dataset.theme);
+        draw();
+      });
+    });
+    container.querySelector('#you-quick-exit')?.addEventListener('click', onQuickExit);
+    container.querySelector('#you-delete-drafts')?.addEventListener('click', () => {
+      deleteDraft();
+      showToast(t('you.draftsDeletedToast'));
+    });
+    container.querySelector('#you-signout')?.addEventListener('click', () => {
+      signOut();
+      refresh?.();
+      navigate('/');
+    });
+  }
+
+  draw();
+}
