@@ -83,7 +83,7 @@ test('Summary includes missed bill, stress, feelings check, safety, and custom w
     extraNote: 'Exams start Monday.',
   });
   const joined = lines.join(' ');
-  assert.ok(joined.includes('very stress'));
+  assert.ok(joined.includes('high stress'));
   assert.ok(joined.includes('missed a rent or bill'));
   assert.ok(joined.includes('leaving my course'));
   assert.ok(joined.includes('feelings check'));

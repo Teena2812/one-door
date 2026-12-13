@@ -20,7 +20,9 @@
   --accent-pressed: #073836;
   --on-accent: #FFFFFF;
   --accent-tint: #E3F0EE;
+  --band-pale-teal: #EDF4F2;
   --focus-ring: #0E5A58;
+  --focus-ring-soft: rgba(14, 90, 88, 0.22);
 
   /* Warm amber accent (ONLY for honest dates, waits, full capacity, and no-silence clock) */
   --amber: #9E5E08;
@@ -56,13 +58,25 @@
   --font-display: 'Fraunces', Georgia, serif;
   --font-ui: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   --font-hi: 'Noto Sans Devanagari', 'Inter', system-ui, sans-serif;
+  --font-hi-display: 'Noto Serif Devanagari', 'Fraunces', Georgia, serif;
   --font-mono: ui-monospace, 'SFMono-Regular', Consolas, monospace;
 
-  /* Radii & Motion */
+  /* Radii & Unified Motion System */
   --r-control: 12px;
   --r-card: 16px;
   --r-sheet: 24px;
-  --ease: cubic-bezier(0.2, 0, 0, 1);
+  --dur-press: 120ms;
+  --dur-micro: 180ms;
+  --dur-ui: 260ms;
+  --dur-modal: 320ms;
+  --dur-page: 380ms;
+  --dur-hero: 700ms;
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-move: cubic-bezier(0.65, 0, 0.35, 1);
+  --ease-in: cubic-bezier(0.55, 0, 1, 0.45);
+  --ease-spring: cubic-bezier(0.34, 1.4, 0.64, 1);
+  --ease: var(--ease-out);
+  --topbar-h: 61px;
 }
 
 :root[data-theme="dark"] {
@@ -83,7 +97,9 @@
   --accent-pressed: #48AFA5;
   --on-accent: #06201E;
   --accent-tint: #15312E;
+  --band-pale-teal: #112421;
   --focus-ring: #5CC2B8;
+  --focus-ring-soft: rgba(92, 194, 184, 0.28);
 
   --amber: #E4B25A;
   --amber-bg: #2B2212;
@@ -131,7 +147,9 @@
     --accent-pressed: #48AFA5;
     --on-accent: #06201E;
     --accent-tint: #15312E;
+    --band-pale-teal: #112421;
     --focus-ring: #5CC2B8;
+    --focus-ring-soft: rgba(92, 194, 184, 0.28);
 
     --amber: #E4B25A;
     --amber-bg: #2B2212;

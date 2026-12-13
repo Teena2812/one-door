@@ -349,7 +349,9 @@ export function getCaseById(caseId) {
 }
 
 export function getStudentCases(studentId) {
-  return listAllCases().filter((c) => c.studentId === studentId);
+  return listAllCases()
+    .filter((c) => c.studentId === studentId)
+    .sort((a, b) => b.createdAt - a.createdAt);
 }
 
 export function updateCaseStatus(caseId, { status, actor, note, disposition = null, mergedInto = null }) {

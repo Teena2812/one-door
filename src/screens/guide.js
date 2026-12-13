@@ -1,4 +1,4 @@
-// First-time Guide (ONE clean screen showing 3 arch-card promises side-by-side + Escape/Close)
+// First-time Guide (1 screen, 3 staggered arch cards with connecting teal line drawing between them)
 import { t } from '../locales/index.js';
 import { doorSvg, esc } from '../ui/components.js';
 
@@ -31,20 +31,30 @@ export function renderGuide(container, { navigate, openHowModal }) {
           <h1 class="student-heading" tabindex="-1">${esc(t('guide.title'))}</h1>
           <p class="muted" style="margin-top:6px;">${esc(t('guide.subtitle'))}</p>
         </div>
-        <button type="button" class="btn-quiet" id="guide-close" aria-label="${esc(t('guide.closeBtn'))}">× ${esc(t('guide.closeBtn'))}</button>
+        <button type="button" class="btn-quiet" style="min-height:44px;" id="guide-close" aria-label="${esc(t('guide.closeBtn'))}">× ${esc(t('guide.closeBtn'))}</button>
       </div>
 
-      <div class="grid-3 card-enter" style="margin-bottom:28px;" role="region" aria-label="${esc(t('guide.title'))}">
-        ${cards.map((card, idx) => `
-          <article class="arch-card card-hover stack-12">
-            <div class="row-between">
-              <span class="step-num">${idx + 1}</span>
-              ${idx === cards.length - 1 ? doorSvg(true, 'door-svg') : ''}
-            </div>
-            <h2 class="student-heading" style="font-size:22px;line-height:30px;">${esc(card.title)}</h2>
-            <p class="small muted">${esc(card.body)}</p>
-          </article>
-        `).join('')}
+      <!-- Connecting line drawing smoothly across the 3 guide cards -->
+      <div style="position:relative;margin-bottom:28px;">
+        <svg class="story-doors-svg" style="height:18px;margin-bottom:10px;" viewBox="0 0 900 18" preserveAspectRatio="none" aria-hidden="true">
+          <path class="story-path" d="M150 9 L750 9" stroke-dasharray="620"/>
+          <circle cx="150" cy="9" r="4" fill="var(--accent)"/>
+          <circle cx="450" cy="9" r="4" fill="var(--accent)"/>
+          <circle cx="750" cy="9" r="4" fill="var(--accent)"/>
+        </svg>
+
+        <div class="grid-3" role="region" aria-label="${esc(t('guide.title'))}">
+          ${cards.map((card, idx) => `
+            <article class="arch-card card-hover stack-12 stagger-item stagger-${idx + 1}">
+              <div class="row-between">
+                <span class="step-num">${idx + 1}</span>
+                ${idx === cards.length - 1 ? doorSvg(true) : ''}
+              </div>
+              <h2 class="student-heading" style="font-size:22px;line-height:30px;">${esc(card.title)}</h2>
+              <p class="small muted">${esc(card.body)}</p>
+            </article>
+          `).join('')}
+        </div>
       </div>
 
       <div class="row-wrap">

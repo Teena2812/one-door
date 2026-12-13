@@ -181,55 +181,63 @@ export function pickSlotOptions(serviceName, priority, capacityMap) {
   return options;
 }
 
-// Plain-language reasons for WHY each team was matched (array of crisp items for tick bullets)
-export function explainMatchReason(serviceName, a) {
+// Plain-language bullet reasons for WHY each team was matched
+export function explainMatchReasons(serviceName, a) {
   const needs = a.needs || [];
   const f = a.followUps || {};
   if (serviceName === 'Duty Crisis Team') {
-    return 'Matched immediately because you indicated you may not feel safe right now.';
+    return [
+      'Safety check indicated you may not feel safe right now',
+      'Direct 24/7 duty responder alerted immediately',
+    ];
   }
   if (serviceName === 'Student Finance') {
-    const parts = [];
-    if (needs.includes('Money')) parts.push(`money stress (${(f.Money?.stress || 'reported').toLowerCase()})`);
-    if (f.Money?.missedBill) parts.push('a missed rent or bill');
-    if (a.practicalUrgency === 'no') parts.push('urgent food or shelter tonight');
-    if (a.deadline === 'week') parts.push('a deadline within a week');
-    if (a.consequence === 'penalty') parts.push('risk of late fee or academic penalty');
-    return parts.length
-      ? `Because you told us about ${parts.join(', ')}.`
-      : 'Matched for financial support and fee or bill options.';
+    const list = [];
+    if (needs.includes('Money')) list.push(`Money topic selected (${STRESS_LABEL[f.Money?.stress] || 'reported'})`);
+    if (f.Money?.missedBill) list.push('Recent missed rent or bill reported');
+    if (a.practicalUrgency === 'no') list.push('Same-day food or shelter urgency tonight');
+    if (a.deadline === 'week') list.push('Financial or fee deadline within 7 days');
+    if (a.consequence === 'penalty') list.push('Risk of late fee or academic penalty');
+    return list.length ? list : ['Matched for fee extensions, hardship aid, and bill planning'];
   }
   if (serviceName === 'Housing Office') {
-    if (a.practicalUrgency === 'no') return 'Because you need a safe place to stay and food tonight.';
-    if (a.consequence === 'housing') return 'Because missing your upcoming deadline risks losing housing or utilities.';
-    return 'Because you selected housing support.';
+    const list = [];
+    if (a.practicalUrgency === 'no') list.push('Urgent need for safe place to stay tonight');
+    if (needs.includes('Housing')) list.push(`Housing support requested (${STRESS_LABEL[f.Housing?.stress] || 'selected'})`);
+    if (a.consequence === 'housing') list.push('Risk of losing housing or utilities if deadline passes');
+    return list.length ? list : ['Matched for hostel and accommodation guidance'];
   }
   if (serviceName === 'Academic Advising') {
-    if (a.deadline === 'week' && a.consequence === 'penalty') {
-      return 'Because you have a studies deadline within a week with risk of academic penalty or missed exam.';
-    }
-    return a.deadline === 'week'
-      ? 'Because you asked about studies and have a deadline within a week.'
-      : 'Because you asked for support with your studies.';
+    const list = ['Studies topic selected'];
+    if (a.deadline === 'week' || a.deadline === 'month') list.push(`Upcoming deadline (${a.deadline === 'week' ? 'within a week' : 'within a month'})`);
+    if (a.consequence === 'penalty') list.push('Risk of academic penalty or missed exam');
+    if (a.leavingCourse) list.push('Course-continuation options and extensions needed');
+    return list;
   }
   if (serviceName === 'Campus Health Centre') {
-    return 'Because you asked for support with your physical health.';
+    return ['Physical health support requested', 'Medical documentation & nurse triage available'];
   }
   if (serviceName === 'Counselling') {
-    return 'Because your feelings check showed high distress over the past two weeks.';
+    return [
+      '2-week feelings check indicated high distress (raw answers kept private)',
+      'Clinical intake slot prioritized at High level',
+    ];
   }
   if (serviceName === 'Wellbeing Advisers') {
-    if (a.quickStart) return 'Because you asked to talk to someone directly.';
-    const reasons = [];
-    if (needs.includes('Loneliness')) reasons.push('feeling lonely');
-    if (a.leavingCourse) reasons.push('thinking about leaving your course');
-    if (a.impact === 'Most days' || a.impact === 'Every day') reasons.push('how much this affects your days');
-    if (f.Money?.missedBill || Object.values(f).some((x) => x.stress === 'Very')) reasons.push('high day-to-day stress');
-    return reasons.length
-      ? `Because you shared ${reasons.join(' and ')}.`
-      : 'Matched for supportive one-to-one guidance and coordination.';
+    if (a.quickStart) return ['You asked to talk directly with a supportive adviser', 'No long form required'];
+    const list = [];
+    if (needs.includes('Loneliness')) list.push('Loneliness or settling-in support requested');
+    if (a.leavingCourse) list.push('You shared you are thinking about leaving your course');
+    if (a.impact === 'Most days' || a.impact === 'Every day') list.push(`Daily life affected ${a.impact.toLowerCase()}`);
+    if (f.Money?.missedBill || Object.values(f).some((x) => x.stress === 'Very')) list.push('High day-to-day stress across selected topics');
+    return list.length ? list : ['One-to-one support and coordination across campus offices'];
   }
-  return 'Matched based on your check-in answers.';
+  return ['Matched directly by written university routing rules'];
+}
+
+export function explainMatchReason(serviceName, a) {
+  const bullets = explainMatchReasons(serviceName, a);
+  return `Because: ${bullets.join('; ').toLowerCase()}.`;
 }
 
 export function buildProvisionalPlan(answers, capacityMap, excludedTeams = []) {
@@ -239,16 +247,22 @@ export function buildProvisionalPlan(answers, capacityMap, excludedTeams = []) {
     const dir = SERVICE_DIRECTORY.find((d) => d.name === service);
     const options = pickSlotOptions(service, routed.priority, capacityMap).map((opt) => {
       const optDir = SERVICE_DIRECTORY.find((d) => d.name === opt.team);
+      const preferredTime = opt.kind === 'slot' && opt.time !== 'Immediate' && answers.timing
+        ? (answers.timing === 'morning' ? '10:00' : answers.timing === 'afternoon' ? '14:30' : opt.time)
+        : opt.time;
       return {
         ...opt,
+        time: preferredTime,
         person: optDir ? optDir.staff[0] : 'Duty Adviser',
       };
     });
+    const reasons = explainMatchReasons(service, answers);
     return {
       service,
       lead: dir ? dir.lead : 'Student Services Lead',
       person: dir ? dir.staff[0] : 'Support Adviser',
-      reason: explainMatchReason(service, answers),
+      reasons,
+      reason: `Because: ${reasons.join('; ').toLowerCase()}.`,
       full: options.length > 1,
       options,
     };
@@ -268,6 +282,12 @@ const NEED_PHRASE = {
   Health: 'my health',
   Loneliness: 'feeling lonely',
 };
+const STRESS_LABEL = {
+  'Not stressed': 'no stress',
+  'A little': 'a little stress',
+  Quite: 'quite a lot of stress',
+  Very: 'high stress',
+};
 const IMPACT_PHRASE = {
   'Not much': 'It does not get in the way of my day much.',
   'Some days': 'It gets in the way of my day on some days.',
@@ -286,12 +306,12 @@ const CONSEQUENCE_PHRASE = {
   unsure: 'I am not sure yet what happens if the deadline passes.',
 };
 
-// Reflects ALL important facts the student gave
+// Reflects ALL important facts the student gave in natural English
 export function buildTemplateSummary(a) {
   const needs = (a.needs || []).filter((n) => NEED_PHRASE[n]).map((n) => NEED_PHRASE[n]);
   const followUps = a.followUps || {};
   const stressDetails = Object.entries(followUps)
-    .map(([k, v]) => (v.stress ? `${NEED_PHRASE[k] || k}: ${v.stress.toLowerCase()} stress` : null))
+    .map(([k, v]) => (v.stress ? `${NEED_PHRASE[k] || k}: ${STRESS_LABEL[v.stress] || v.stress.toLowerCase()}` : null))
     .filter(Boolean);
 
   let line1 = a.quickStart

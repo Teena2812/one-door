@@ -1,5 +1,5 @@
 // Shared accessible UI helpers, 12-team visual identity (colour + line icon), and presentation visuals
-import { t } from '../locales/index.js';
+import { t, getLang } from '../locales/index.js';
 import { SERVICE_DIRECTORY, addWorkingDays } from '../config/rules.config.js';
 
 export function esc(str) {
@@ -45,6 +45,7 @@ export function lineIcon(key, size = 18) {
     lifebuoy:  `<svg ${s}><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/><path d="M5.6 5.6 9.2 9.2M14.8 14.8l3.6 3.6M18.4 5.6l-3.6 3.6M9.2 14.8l-3.6 3.6"/></svg>`,
     settings:  `<svg ${s}><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.09A1.65 1.65 0 0 0 10 3.09V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.09a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>`,
     lock:      `<svg ${s}><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>`,
+    arrow:     `<svg ${s}><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>`,
   };
   return icons[key] || icons.compass;
 }
@@ -80,14 +81,35 @@ export function logoSvg() {
   </svg>`;
 }
 
-export function iconCheck() {
-  return `<svg width="16" height="16" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M4.5 10.5l3.5 3.5 7.5-8" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+export function iconCheck(animate = false) {
+  return `<svg class="${animate ? 'option-check-draw' : ''}" width="16" height="16" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M4.5 10.5l3.5 3.5 7.5-8" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 }
 
 export function drawnCheckSvg() {
-  return `<svg class="drawn-check" width="52" height="52" viewBox="0 0 52 52" fill="none" aria-hidden="true">
-    <circle cx="26" cy="26" r="23" stroke="var(--accent)" stroke-width="2.5" fill="var(--accent-tint)"/>
-    <path class="drawn-check-path" d="M16 26.5l7 7 13-14" stroke="var(--accent)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  return `<span class="confirm-hero-mark" aria-hidden="true">
+    <span class="confirm-halo"></span>
+    <svg width="64" height="64" viewBox="0 0 64 64" fill="none">
+      <circle cx="32" cy="32" r="27" fill="var(--accent-tint)"/>
+      <circle class="drawn-circle-path" pathLength="100" cx="32" cy="32" r="27" stroke="var(--accent)" stroke-width="2.8" stroke-linecap="round" transform="rotate(-90 32 32)"/>
+      <path class="drawn-check-path" pathLength="100" d="M20 33l8 8 16-17" stroke="var(--accent)" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/>
+    </svg>
+  </span>`;
+}
+
+export function archHeroOutlineSvg() {
+  return `<svg class="arch-outline-svg" viewBox="0 0 420 500" preserveAspectRatio="none" fill="none" aria-hidden="true">
+    <path class="arch-draw-path" pathLength="100" d="M16 488V195C16 90 100 14 210 14C320 14 404 90 404 195V488" stroke="currentColor" stroke-width="3"/>
+    <path class="arch-draw-path" pathLength="100" d="M38 488V198C38 106 112 36 210 36C308 36 382 106 382 198V488" stroke="currentColor" stroke-width="1.8"/>
+  </svg>`;
+}
+
+export function archDoorIllustration(cls = 'login-arch-bg') {
+  return `<svg class="${esc(cls)}" viewBox="0 0 260 320" fill="none" aria-hidden="true">
+    <path d="M36 306V130C36 68 82 22 130 22C178 22 224 68 224 130V306" stroke="currentColor" stroke-width="3"/>
+    <path d="M56 306V134C56 82 90 44 130 44C170 44 204 82 204 134V306" stroke="currentColor" stroke-width="2" stroke-dasharray="6 6"/>
+    <path d="M56 44L142 74V292L56 270V44Z" fill="currentColor" fill-opacity="0.22" stroke="currentColor" stroke-width="2"/>
+    <circle cx="122" cy="186" r="5" fill="currentColor"/>
+    <path d="M16 306H244" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>
   </svg>`;
 }
 
@@ -101,7 +123,7 @@ export function iconClock() {
 
 export function priorityPill(priority) {
   const map = {
-    '1-Critical': { cls: 'prio-critical', icon: iconAlert() },
+    '1-Critical': { cls: 'prio-critical', icon: '<span class="pulse-dot" aria-hidden="true"></span>' },
     '2-High':     { cls: 'prio-high',     icon: iconAlert() },
     '3-Moderate': { cls: 'prio-moderate', icon: iconClock() },
     '4-Low':      { cls: 'prio-low',      icon: iconCheck() },
@@ -143,13 +165,43 @@ export function noSilenceClockRing({ createdAt, targetAt, status, escalated }) {
   </svg>`;
 }
 
+const HI_WEEKDAYS = ['रवि', 'सोम', 'मंगल', 'बुध', 'गुरु', 'शुक्र', 'शनि'];
+const HI_MONTHS = ['जन', 'फ़र', 'मार्च', 'अप्रै', 'मई', 'जून', 'जुल', 'अग', 'सितं', 'अक्टू', 'नवं', 'दिसं'];
+const HINGLISH_WEEKDAYS = ['Rav', 'Som', 'Mangal', 'Budh', 'Guru', 'Shukra', 'Shani'];
+const HINGLISH_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+export function formatShortDate(d) {
+  const lang = getLang();
+  const now = new Date();
+  if (d.toDateString() === now.toDateString()) return t('brand.today') || 'Today';
+  const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+  if (d.toDateString() === tomorrow.toDateString()) return t('brand.tomorrow') || 'Tomorrow';
+
+  if (lang === 'hi') {
+    return `${HI_WEEKDAYS[d.getDay()]}, ${d.getDate()} ${HI_MONTHS[d.getMonth()]}`;
+  }
+  if (lang === 'hinglish') {
+    return `${HINGLISH_WEEKDAYS[d.getDay()]}, ${d.getDate()} ${HINGLISH_MONTHS[d.getMonth()]}`;
+  }
+  return d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
+}
+
+export function formatTimeOnly(tsOrDate) {
+  const d = tsOrDate instanceof Date ? tsOrDate : new Date(tsOrDate);
+  const lang = getLang();
+  const locale = lang === 'hi' ? 'hi-IN' : 'en-GB';
+  return d.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit', hour12: false });
+}
+
+export function formatLocalizedDateTime(ts) {
+  const d = new Date(ts);
+  return `${formatShortDate(d)}, ${formatTimeOnly(d)}`;
+}
+
 export function formatSlotDate(workingDaysAhead, timeText = '') {
   const d = addWorkingDays(new Date(), Number(workingDaysAhead || 0));
-  const now = new Date();
-  const isSameDay = d.toDateString() === now.toDateString();
-  const str = isSameDay
-    ? (t('brand.today') || 'Today')
-    : d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
+  const str = formatShortDate(d);
+  if (timeText === 'Immediate') return `${str} (${t('urgent.immediateLabel') || 'Immediate'})`;
   return timeText ? `${str}, ${timeText}` : str;
 }
 
@@ -163,18 +215,90 @@ export function initials(name) {
     .toUpperCase();
 }
 
-export function showToast(message, { undoLabel = null, onUndo = null, duration = 3800 } = {}) {
-  const el = document.getElementById('app-toast');
-  if (!el) return;
-  el.innerHTML = `<span>${esc(message)}</span>${undoLabel ? `<button type="button" class="btn-text" id="toast-undo" style="min-height:32px;padding:2px 8px;">${esc(undoLabel)}</button>` : ''}`;
-  el.classList.add('show');
-  if (undoLabel && onUndo) {
-    const btn = document.getElementById('toast-undo');
-    btn?.addEventListener('click', () => {
-      el.classList.remove('show');
+export function showToast(message, { undoLabel = null, onUndo = null, duration = 4000 } = {}) {
+  const stack = document.getElementById('app-toast');
+  if (!stack) return;
+
+  const item = document.createElement('div');
+  item.className = 'toast-item';
+  item.innerHTML = `
+    <div class="toast-left">
+      <span style="color:var(--accent);display:inline-flex;flex:none;">${iconCheck()}</span>
+      <span>${esc(message)}</span>
+    </div>
+    ${undoLabel ? `<button type="button" class="btn-text toast-undo-btn" style="min-height:30px;padding:2px 8px;flex:none;">${esc(undoLabel)}</button>` : ''}
+    <div class="toast-progress" style="animation-duration:${duration}ms;"></div>
+  `;
+
+  let closed = false;
+  const dismiss = () => {
+    if (closed) return;
+    closed = true;
+    clearTimeout(timer);
+    item.classList.add('is-leaving');
+    setTimeout(() => item.remove(), 180);
+  };
+
+  const undoBtn = item.querySelector('.toast-undo-btn');
+  if (undoBtn && onUndo) {
+    undoBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      dismiss();
       onUndo();
     }, { once: true });
   }
-  clearTimeout(window.__odToastTimer);
-  window.__odToastTimer = setTimeout(() => el.classList.remove('show'), duration);
+
+  item.addEventListener('click', dismiss);
+  stack.appendChild(item);
+  while (stack.children.length > 3) {
+    stack.firstElementChild?.remove();
+  }
+  const timer = setTimeout(dismiss, duration);
+}
+
+export function initSegmentedControls(rootEl = document) {
+  const positionThumb = (group) => {
+    const thumb = group.querySelector('.seg-thumb');
+    const active = group.querySelector('.seg-btn[aria-pressed="true"], .seg-btn.active');
+    if (!thumb || !active) return;
+    const left = active.offsetLeft;
+    const width = active.offsetWidth;
+    if (width > 0) {
+      thumb.style.width = `${width}px`;
+      thumb.style.transform = `translateX(${left}px)`;
+      group.querySelectorAll('.seg-btn').forEach((b) => b.classList.remove('no-thumb-fallback'));
+    }
+  };
+
+  rootEl.querySelectorAll('.seg-group').forEach((group) => {
+    positionThumb(group);
+    requestAnimationFrame(() => positionThumb(group));
+  });
+}
+
+export function setButtonLoading(btn, loadingLabel) {
+  if (!btn) return;
+  const rect = btn.getBoundingClientRect();
+  if (rect.width > 0) btn.style.minWidth = `${Math.ceil(rect.width)}px`;
+  btn.disabled = true;
+  btn.innerHTML = `<span class="btn-spinner" aria-hidden="true"></span><span>${esc(loadingLabel)}</span>`;
+}
+
+export function setButtonSuccess(btn, doneLabel) {
+  if (!btn) return;
+  btn.disabled = true;
+  btn.innerHTML = `${iconCheck(true)}<span>${esc(doneLabel)}</span>`;
+}
+
+export function closeAnimatedOverlay(backdropEl, onDone) {
+  if (!backdropEl) {
+    onDone?.();
+    return;
+  }
+  backdropEl.classList.add('is-closing');
+  setTimeout(() => {
+    backdropEl.classList.remove('open', 'is-closing');
+    backdropEl.setAttribute('aria-hidden', 'true');
+    onDone?.();
+  }, 200);
 }

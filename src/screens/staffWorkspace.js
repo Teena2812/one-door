@@ -24,10 +24,12 @@ import {
 } from '../core/caseService.js';
 import { getSession, canAccessCase } from '../core/identityService.js';
 import {
+  closeAnimatedOverlay,
   esc,
   priorityPill,
   statusPill,
   teamBadge,
+  initSegmentedControls,
   lineIcon,
   iconAlert,
   iconClock,
@@ -77,7 +79,7 @@ export function renderStaffWorkspace(container, { section = 'queue', navigate })
   let activeSection = section;
   if (session.role === 'admin' && section === 'queue') activeSection = 'settings';
 
-  let queueTab = session.role === 'lead' ? 'team' : 'mine';
+  let queueTab = 'team';
   let filterPriority = 'ALL';
   let filterStatus = 'OPEN';
   let searchQuery = '';
@@ -207,7 +209,7 @@ export function renderStaffWorkspace(container, { section = 'queue', navigate })
               <label class="sr-only" for="staff-search">Search case ID, team, or need</label>
               <input id="staff-search" class="input" style="min-height:42px;width:230px;" type="search" placeholder="Search case ID or team" value="${esc(searchQuery)}">
               <button type="button" class="choice-chip${onDuty ? ' selected' : ''}" style="min-height:42px;" id="toggle-duty" aria-pressed="${onDuty}">
-                ${onDuty ? 'On duty' : 'Off duty'}
+                ${onDuty ? '<span class="pulse-dot" aria-hidden="true"></span>' : ''}<span>${onDuty ? 'On duty' : 'Off duty'}</span>
               </button>
               <button type="button" class="btn-quiet" style="min-height:42px;" id="staff-reset-demo">Reset demo</button>
             </div>
@@ -254,11 +256,12 @@ export function renderStaffWorkspace(container, { section = 'queue', navigate })
           ` : ''}
 
           <div class="row-between">
-            <div class="row-wrap">
-              <button type="button" class="choice-chip${queueTab === 'mine' ? ' selected' : ''}" style="min-height:40px;" data-qtab="mine">Mine (${tabCounts.mine})</button>
-              <button type="button" class="choice-chip${queueTab === 'team' ? ' selected' : ''}" style="min-height:40px;" data-qtab="team">My Team (${tabCounts.team})</button>
-              <button type="button" class="choice-chip${queueTab === 'unassigned' ? ' selected' : ''}" style="min-height:40px;" data-qtab="unassigned">Unassigned (${tabCounts.unassigned})</button>
-              <button type="button" class="choice-chip${queueTab === 'all' ? ' selected' : ''}" style="min-height:40px;" data-qtab="all">All Teams (${tabCounts.all})</button>
+            <div class="seg-group" role="tablist" aria-label="Queue scope" style="flex-wrap:wrap;">
+              <span class="seg-thumb" aria-hidden="true"></span>
+              <button type="button" role="tab" class="seg-btn no-thumb-fallback" data-qtab="mine" aria-pressed="${queueTab === 'mine'}">Mine (${tabCounts.mine})</button>
+              <button type="button" role="tab" class="seg-btn no-thumb-fallback" data-qtab="team" aria-pressed="${queueTab === 'team'}">My Team (${tabCounts.team})</button>
+              <button type="button" role="tab" class="seg-btn no-thumb-fallback" data-qtab="unassigned" aria-pressed="${queueTab === 'unassigned'}">Unassigned (${tabCounts.unassigned})</button>
+              <button type="button" role="tab" class="seg-btn no-thumb-fallback" data-qtab="all" aria-pressed="${queueTab === 'all'}">All Teams (${tabCounts.all})</button>
             </div>
             <div class="row-wrap">
               <select id="filter-prio" class="demo-select" aria-label="Filter priority">
@@ -312,7 +315,7 @@ export function renderStaffWorkspace(container, { section = 'queue', navigate })
                         <td style="white-space:nowrap;">${priorityPill(c.priority)}</td>
                         <td class="mono" style="font-weight:600;white-space:nowrap;">
                           ${esc(c.id)}
-                          ${isFresh ? `<span class="pill pill-info" style="min-height:22px;padding:1px 8px;font-size:12px;">New</span>` : ''}
+                          ${isFresh ? `<span class="pill pill-info" style="min-height:22px;padding:1px 8px;font-size:12px;"><span class="pulse-dot" aria-hidden="true"></span><span>New</span></span>` : ''}
                           ${c.sample ? ' <span class="caption">(Sample)</span>' : ''}
                         </td>
                         <td>${c.needs.map((n) => `<span class="pill pill-neutral" style="margin:1px;">${esc(n)}</span>`).join('')}</td>
@@ -383,11 +386,12 @@ export function renderStaffWorkspace(container, { section = 'queue', navigate })
           </div>
 
           <div class="grid-2">
-            ${Object.entries(capMap).map(([teamName, cap]) => {
+            ${Object.entries(capMap).map(([teamName, cap], idx) => {
               const canEditThisTeam = canEditAny || session.team === teamName;
               const badgeCls = cap.state === 'Full' ? 'pill-error' : cap.state === 'Limited' ? 'pill-amber' : 'pill-success';
               const maxBar = Math.max(8, cap.openSlots || 0);
               const pct = cap.state === 'Full' ? 100 : Math.min(100, Math.round(((maxBar - cap.openSlots) / maxBar) * 100));
+              const delayMs = Math.min(idx * 30, 300);
               return `
                 <article class="card stack-12">
                   <div class="row-between">
@@ -401,7 +405,7 @@ export function renderStaffWorkspace(container, { section = 'queue', navigate })
                       <span>Held for 2-High: ${cap.heldForHigh}</span>
                     </div>
                     <div class="cap-bar-track" aria-hidden="true">
-                      <div class="cap-bar-fill${cap.state === 'Full' || cap.state === 'Limited' ? ' amber' : ''}" style="width:${pct}%;"></div>
+                      <div class="cap-bar-fill${cap.state === 'Full' || cap.state === 'Limited' ? ' amber' : ''}" style="width:${pct}%;--cap-delay:${delayMs}ms;"></div>
                     </div>
                   </div>
 
@@ -522,7 +526,18 @@ export function renderStaffWorkspace(container, { section = 'queue', navigate })
               </div>
               <button type="button" class="btn-secondary" style="min-height:40px;padding:4px 14px;font-size:14px;" id="run-dry-test">Dry-run against 4 sample personas</button>
             </div>
-            <div class="queue-table-wrap">
+            ${dryRunResults ? `
+              <div class="card-subtle stack-8" id="dry-run-output">
+                <strong class="small">Dry-run simulation output:</strong>
+                ${dryRunResults.map((d) => `
+                  <div class="row-between small">
+                    <span>${esc(d.label)}</span>
+                    <span>${priorityPill(d.out.priority)} · <span class="mono">${esc(d.out.ruleId)}</span> → ${esc(d.out.services.join(', '))}</span>
+                  </div>
+                `).join('')}
+              </div>
+            ` : ''}
+            <div class="queue-table-wrap rules-table-scroll">
               <table class="queue-table">
                 <thead>
                   <tr><th>Rule ID</th><th>Condition</th><th>Route</th><th>Priority</th><th>Review</th></tr>
@@ -540,17 +555,54 @@ export function renderStaffWorkspace(container, { section = 'queue', navigate })
                 </tbody>
               </table>
             </div>
-            ${dryRunResults ? `
-              <div class="card-subtle stack-8" id="dry-run-output">
-                <strong class="small">Dry-run simulation output:</strong>
-                ${dryRunResults.map((d) => `
-                  <div class="row-between small">
-                    <span>${esc(d.label)}</span>
-                    <span>${priorityPill(d.out.priority)} · <span class="mono">${esc(d.out.ruleId)}</span> → ${esc(d.out.services.join(', '))}</span>
-                  </div>
-                `).join('')}
+          </div>
+
+          <div class="card stack-12">
+            <strong>Role Permissions Matrix (Least Privilege)</strong>
+            <div class="queue-table-wrap">
+              <table class="queue-table">
+                <thead>
+                  <tr>
+                    <th>Capability</th>
+                    <th>Student</th>
+                    <th>Staff</th>
+                    <th>Team Lead</th>
+                    <th>System Admin</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr><td class="small">Own team queue &amp; accept/update</td><td class="caption">—</td><td class="small">Yes</td><td class="small">All 12 teams</td><td class="caption">Hidden (privacy)</td></tr>
+                  <tr><td class="small">Raw PHQ-4 item answers</td><td class="caption">Private draft</td><td class="small">Hidden (level only)</td><td class="small">Hidden</td><td class="small">Hidden</td></tr>
+                  <tr><td class="small">Edit team capacity</td><td class="caption">—</td><td class="small">Own team only</td><td class="small">All 12 teams</td><td class="small">All 12 teams</td></tr>
+                  <tr><td class="small">Targets, retention &amp; clinician sign-off</td><td class="caption">—</td><td class="caption">View only</td><td class="small">Yes (audited)</td><td class="small">Yes (audited)</td></tr>
+                  <tr><td class="small">Cross-team break-glass with reason</td><td class="caption">—</td><td class="small">Reason logged</td><td class="small">Lead alerted</td><td class="small">Audit oversight</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="card stack-12">
+            <div class="stack-8" style="gap:2px;">
+              <strong>Break-glass Cross-team Access &amp; Reason Log</strong>
+              <p class="caption">Outside-team viewing requires a written reason recorded below with actor and timestamp.</p>
+            </div>
+            <div class="grid-2" style="gap:10px;align-items:end;">
+              <div class="field">
+                <label for="admin-bg-case">Select active case</label>
+                <select id="admin-bg-case" class="demo-select">
+                  ${allCases.filter((c) => c.status !== 'Closed').map((c) => `<option value="${esc(c.id)}">${esc(c.id)} · ${esc(c.teams.join(', '))}</option>`).join('')}
+                </select>
               </div>
-            ` : ''}
+              <div class="field">
+                <label for="admin-bg-reason">Justification reason (required)</label>
+                <input id="admin-bg-reason" class="input" style="min-height:42px;" type="text" placeholder="e.g. Duty safety audit / Lead escalation verification">
+              </div>
+            </div>
+            <div class="row-wrap">
+              <button type="button" class="btn-secondary" style="min-height:42px;font-size:14.5px;" id="admin-bg-submit">
+                ${session.role === 'admin' ? 'Log break-glass audit entry' : 'Confirm break-glass &amp; open case'}
+              </button>
+            </div>
           </div>
 
           <div class="card stack-12">
@@ -742,7 +794,32 @@ export function renderStaffWorkspace(container, { section = 'queue', navigate })
     `;
   }
 
+  function closeDrawerAnimated() {
+    const bd = container.querySelector('#drawer-backdrop');
+    if (bd && !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+      bd.classList.add('is-closing');
+      setTimeout(() => {
+        selectedCaseId = null;
+        resolveDispChoice = null;
+        draw();
+      }, 210);
+    } else {
+      selectedCaseId = null;
+      resolveDispChoice = null;
+      draw();
+    }
+  }
+
+  function closeBgModalAnimated() {
+    const bd = container.querySelector('#bg-modal-backdrop');
+    closeAnimatedOverlay(bd, () => {
+      breakGlassCandidate = null;
+      draw();
+    });
+  }
+
   function bindEvents() {
+    initSegmentedControls(container);
     container.querySelectorAll('[data-staff-nav]').forEach((b) => {
       b.addEventListener('click', () => {
         activeSection = b.dataset.staffNav;
@@ -791,19 +868,10 @@ export function renderStaffWorkspace(container, { section = 'queue', navigate })
     });
 
     // Break-glass modal events
-    container.querySelector('#bg-cancel-btn')?.addEventListener('click', () => {
-      breakGlassCandidate = null;
-      draw();
-    });
-    container.querySelector('#bg-cancel-x')?.addEventListener('click', () => {
-      breakGlassCandidate = null;
-      draw();
-    });
+    container.querySelector('#bg-cancel-btn')?.addEventListener('click', closeBgModalAnimated);
+    container.querySelector('#bg-cancel-x')?.addEventListener('click', closeBgModalAnimated);
     container.querySelector('#bg-modal-backdrop')?.addEventListener('click', (e) => {
-      if (e.target.id === 'bg-modal-backdrop') {
-        breakGlassCandidate = null;
-        draw();
-      }
+      if (e.target.id === 'bg-modal-backdrop') closeBgModalAnimated();
     });
     container.querySelector('#bg-confirm-btn')?.addEventListener('click', () => {
       const reason = container.querySelector('#bg-reason-input')?.value.trim();
@@ -858,17 +926,9 @@ export function renderStaffWorkspace(container, { section = 'queue', navigate })
 
     // Slide-over drawer actions
     container.querySelector('#drawer-backdrop')?.addEventListener('click', (e) => {
-      if (e.target.id === 'drawer-backdrop') {
-        selectedCaseId = null;
-        resolveDispChoice = null;
-        draw();
-      }
+      if (e.target.id === 'drawer-backdrop') closeDrawerAnimated();
     });
-    container.querySelector('#close-drawer')?.addEventListener('click', () => {
-      selectedCaseId = null;
-      resolveDispChoice = null;
-      draw();
-    });
+    container.querySelector('#close-drawer')?.addEventListener('click', closeDrawerAnimated);
     container.querySelector('#drawer-accept')?.addEventListener('click', () => {
       if (!selectedCaseId) return;
       acceptCase(selectedCaseId, session.name);
@@ -1005,21 +1065,36 @@ export function renderStaffWorkspace(container, { section = 'queue', navigate })
         { label: 'PHQ-4 severe + Studies', out: evaluateRules({ safety: 'Yes', needs: ['Studies'], phq: [3, 3, 2, 2], impact: 'Most days' }) },
         { label: 'Money + Week deadline', out: evaluateRules({ safety: 'Yes', needs: ['Money'], phq: null, deadline: 'week', impact: 'Some days' }) },
       ];
-      draw('dry-run-output');
+      draw();
+    });
+    container.querySelector('#admin-bg-submit')?.addEventListener('click', () => {
+      const targetId = container.querySelector('#admin-bg-case')?.value;
+      const reason = container.querySelector('#admin-bg-reason')?.value.trim();
+      if (!reason) {
+        showToast('Enter a justification reason first.');
+        container.querySelector('#admin-bg-reason')?.focus();
+        return;
+      }
+      if (!targetId) return;
+      logBreakGlassAccess(targetId, `${session.name} (${session.role})`, reason);
+      if (session.role !== 'admin') {
+        breakGlassIds.add(targetId);
+        selectedCaseId = targetId;
+        activeSection = 'queue';
+      }
+      showToast(`Break-glass reason logged in audit trail for ${targetId}.`);
+      draw();
     });
   }
 
   function onKeyDown(e) {
     if (e.key === 'Escape') {
       if (breakGlassCandidate) {
-        breakGlassCandidate = null;
-        draw();
+        closeBgModalAnimated();
         return;
       }
       if (selectedCaseId) {
-        selectedCaseId = null;
-        resolveDispChoice = null;
-        draw();
+        closeDrawerAnimated();
         return;
       }
     }

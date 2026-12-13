@@ -18,6 +18,9 @@ import {
   teamBadge,
   translateTeamName,
   noSilenceClockRing,
+  formatLocalizedDateTime,
+  formatTimeOnly,
+  initSegmentedControls,
   lineIcon,
   iconCheck,
   iconAlert,
@@ -66,7 +69,8 @@ export function renderStudentWorkspace(container, {
         const ageHours = (Date.now() - activeCase.createdAt) / 3600e3;
         const isSimulatedDay2 = ageHours < 48;
         const targetActuallyPassed = Date.now() > activeCase.targetAt;
-        const whenStr = new Date(activeCase.targetAt).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' });
+        const whenStr = formatLocalizedDateTime(activeCase.targetAt);
+        const totalHrs = Math.max(1, Math.round((activeCase.targetAt - activeCase.createdAt) / 3600e3));
 
         let escalationBannerHtml = '';
         if (activeCase.escalated && activeCase.status !== 'Closed') {
@@ -90,7 +94,12 @@ export function renderStudentWorkspace(container, {
 
         const clockText = (activeCase.status === 'Closed' || activeCase.status === 'Resolved')
           ? t('tracker.clockDone', { status: t(`tracker.stages.${activeCase.status}`) || activeCase.status })
-          : t('tracker.clockActive', { person: activeCase.coordinator, when: whenStr });
+          : t('tracker.clockActive', {
+              person: activeCase.coordinator,
+              hours: totalHrs,
+              when: whenStr,
+              slot: activeCase.nextDateText,
+            });
 
         tabBody = `
           <div class="stack-24 card-enter">
@@ -212,7 +221,7 @@ export function renderStudentWorkspace(container, {
                       <div class="tl-rail"><span class="tl-dot"></span><span class="tl-line"></span></div>
                       <div>
                         <div class="tl-title">${esc(stageLabel)}</div>
-                        ${matchingHist ? `<div class="tl-meta">${esc(matchingHist.by)} · ${new Date(matchingHist.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</div>` : ''}
+                        ${matchingHist ? `<div class="tl-meta">${esc(matchingHist.by)} · ${esc(formatTimeOnly(matchingHist.at))}</div>` : ''}
                       </div>
                     </div>
                   `;
@@ -324,7 +333,7 @@ export function renderStudentWorkspace(container, {
             <strong class="eyebrow">${esc(t('you.profileGroup'))}</strong>
             <p class="small">
               ${session.verified
-                ? `<strong>${esc(t('you.profileName'))}</strong> ${esc(session.name)}`
+                ? `<strong>${esc(t('you.profileName'))}</strong> ${esc(session.name)} · <strong>${esc(t('you.profileRoleLabel'))}</strong> ${esc(t(`roles.${session.role}`))}`
                 : esc(t('you.profileGuest'))}
             </p>
           </div>
@@ -334,19 +343,21 @@ export function renderStudentWorkspace(container, {
             <strong class="eyebrow">${esc(t('you.languageGroup'))}</strong>
             <div class="stack-8">
               <strong class="small">${esc(t('you.languageLabel'))}</strong>
-              <div class="segmented-row">
-                <button type="button" class="choice-chip seg-rect${lang === 'en' ? ' selected' : ''}" style="justify-content:center;" data-you-lang="en">EN</button>
-                <button type="button" class="choice-chip seg-rect${lang === 'hi' ? ' selected' : ''}" style="justify-content:center;" data-you-lang="hi">हिन्दी</button>
-                <button type="button" class="choice-chip seg-rect${lang === 'hinglish' ? ' selected' : ''}" style="justify-content:center;" data-you-lang="hinglish">Hinglish</button>
+              <div class="seg-group rect" role="group" aria-label="${esc(t('you.languageLabel'))}">
+                <span class="seg-thumb" aria-hidden="true"></span>
+                <button type="button" class="seg-btn no-thumb-fallback" data-you-lang="en" aria-pressed="${lang === 'en'}">${lang === 'en' ? iconCheck() : ''}<span>EN</span></button>
+                <button type="button" class="seg-btn no-thumb-fallback" data-you-lang="hi" aria-pressed="${lang === 'hi'}">${lang === 'hi' ? iconCheck() : ''}<span>हिन्दी</span></button>
+                <button type="button" class="seg-btn no-thumb-fallback" data-you-lang="hinglish" aria-pressed="${lang === 'hinglish'}">${lang === 'hinglish' ? iconCheck() : ''}<span>Hinglish</span></button>
               </div>
             </div>
 
             <div class="stack-8">
               <strong class="small">${esc(t('you.themeLabel'))}</strong>
-              <div class="segmented-row">
-                <button type="button" class="choice-chip seg-rect${theme === 'light' ? ' selected' : ''}" style="justify-content:center;" data-theme="light">${esc(t('you.themeLight'))}</button>
-                <button type="button" class="choice-chip seg-rect${theme === 'dark' ? ' selected' : ''}" style="justify-content:center;" data-theme="dark">${esc(t('you.themeDark'))}</button>
-                <button type="button" class="choice-chip seg-rect${theme === 'system' ? ' selected' : ''}" style="justify-content:center;" data-theme="system">${esc(t('you.themeSystem'))}</button>
+              <div class="seg-group rect" role="group" aria-label="${esc(t('you.themeLabel'))}">
+                <span class="seg-thumb" aria-hidden="true"></span>
+                <button type="button" class="seg-btn no-thumb-fallback" data-theme="light" aria-pressed="${theme === 'light'}">${theme === 'light' ? iconCheck() : ''}<span>${esc(t('you.themeLight'))}</span></button>
+                <button type="button" class="seg-btn no-thumb-fallback" data-theme="dark" aria-pressed="${theme === 'dark'}">${theme === 'dark' ? iconCheck() : ''}<span>${esc(t('you.themeDark'))}</span></button>
+                <button type="button" class="seg-btn no-thumb-fallback" data-theme="system" aria-pressed="${theme === 'system'}">${theme === 'system' ? iconCheck() : ''}<span>${esc(t('you.themeSystem'))}</span></button>
               </div>
             </div>
           </div>
@@ -403,6 +414,7 @@ export function renderStudentWorkspace(container, {
     container.querySelectorAll('[data-nav-tab]').forEach((b) => {
       b.addEventListener('click', () => navigate(b.dataset.navTab));
     });
+    initSegmentedControls(container);
     container.querySelector('#empty-start-btn')?.addEventListener('click', () => navigate('/checkin', { fresh: true }));
     container.querySelectorAll('[data-pick-case]').forEach((b) => {
       b.addEventListener('click', () => {
