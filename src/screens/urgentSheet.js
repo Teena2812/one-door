@@ -1,24 +1,46 @@
-// Calm Full-Height Urgent Sheet (NO red, NO countdown, NO login, works offline)
+// Calm Full-Height Urgent Sheet (Escape + Backdrop close, origin-aware back label, works offline)
 import { t } from '../locales/index.js';
 import { APP_META } from '../config/rules.config.js';
 import { createApprovedCase } from '../core/caseService.js';
 import { getSession } from '../core/identityService.js';
 import { esc } from '../ui/components.js';
 
-export function renderUrgentSheet(backdropEl, { onClose }) {
+export function renderUrgentSheet(backdropEl, { onClose, backLabel }) {
   let alertSentContact = null;
+
+  function close() {
+    document.removeEventListener('keydown', onEsc);
+    backdropEl.classList.remove('open');
+    onClose?.();
+  }
+
+  function onEsc(e) {
+    if (e.key === 'Escape') close();
+  }
+  document.removeEventListener('keydown', window.__odUrgentEsc);
+  window.__odUrgentEsc = onEsc;
+  document.addEventListener('keydown', onEsc);
+
+  backdropEl.onclick = (e) => {
+    if (e.target === backdropEl) close();
+  };
 
   function draw() {
     const bodyText = alertSentContact ? t('urgent.bodyAlertSent') : t('urgent.bodyNoContact');
 
     backdropEl.innerHTML = `
-      <div class="urgent-card" role="dialog" aria-modal="true" aria-labelledby="urgent-title">
+      <div class="urgent-card card-enter" role="dialog" aria-modal="true" aria-labelledby="urgent-title">
         <div class="row-between">
           <span class="pill pill-neutral">${esc(t('urgent.badge'))}</span>
+          <button type="button" class="btn-quiet" style="min-height:36px;" id="urgent-x-btn" aria-label="${esc(t('guide.closeBtn'))}">×</button>
         </div>
 
-        <h1 id="urgent-title" class="student-heading" style="font-size:28px;line-height:36px;" tabindex="-1">${esc(t('urgent.title'))}</h1>
+        <h1 id="urgent-title" class="student-heading" style="font-size:28px;line-height:34px;" tabindex="-1">${esc(t('urgent.title'))}</h1>
         <p class="muted">${esc(bodyText)}</p>
+
+        <div class="banner teal">
+          <span>${esc(t('urgent.diffNote'))}</span>
+        </div>
 
         ${alertSentContact ? `
           <div class="banner success">
@@ -50,7 +72,7 @@ export function renderUrgentSheet(backdropEl, { onClose }) {
 
         <p class="caption">${esc(t('urgent.disclaimer'))}</p>
 
-        <button type="button" class="btn-text" id="urgent-back-btn">${esc(t('urgent.backBtn'))}</button>
+        <button type="button" class="btn-text" id="urgent-back-btn">${esc(backLabel || t('urgent.backLanding'))}</button>
       </div>
     `;
 
@@ -70,11 +92,13 @@ export function renderUrgentSheet(backdropEl, { onClose }) {
           needs: ['Health'],
           followUps: {},
           deadline: 'week',
+          consequence: 'housing',
           phq: null,
           impact: 'Every day',
           practicalUrgency: 'yes',
           safety: 'No',
           contactMethod: 'call',
+          contactDetail: contact,
           barriers: [],
         },
         summaryLines: [
@@ -89,10 +113,8 @@ export function renderUrgentSheet(backdropEl, { onClose }) {
       draw();
     });
 
-    backdropEl.querySelector('#urgent-back-btn')?.addEventListener('click', () => {
-      backdropEl.classList.remove('open');
-      onClose?.();
-    });
+    backdropEl.querySelector('#urgent-back-btn')?.addEventListener('click', close);
+    backdropEl.querySelector('#urgent-x-btn')?.addEventListener('click', close);
   }
 
   backdropEl.classList.add('open');

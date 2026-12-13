@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { evaluateRules, phqLevel, pickSlotOptions, clockState, buildTemplateSummary } from '../src/core/ruleEngine.js';
+import { evaluateRules, phqLevel, pickSlotOptions, clockState, buildTemplateSummary, explainMatchReason } from '../src/core/ruleEngine.js';
 import { DEFAULT_CAPACITY, addWorkingDays } from '../src/config/rules.config.js';
+import { getVisibleSteps, toRuleAnswers } from '../src/core/checkinConfig.js';
 import { createApprovedCase, findOpenCaseByCategory, mergeIntoExistingCase, mergeDuplicateCasesByStaff, resetDemoData } from '../src/core/caseService.js';
 
 test('Rule 1: Safety No, Not sure, or skipped/unknown routes to 1-Critical Duty Crisis Team', () => {
@@ -128,4 +129,29 @@ test('Idempotent approve & duplicate category merge', () => {
   assert.equal(closedDup.status, 'Closed');
   assert.equal(closedDup.disposition, 'Duplicate');
   assert.equal(closedDup.mergedInto, open.id);
+});
+
+test('Single-screen PHQ-4 step, deadline consequence, and contactDetail normalization', () => {
+  const steps = getVisibleSteps({ quickStart: false, needs: ['Studies'], phqSkipped: false });
+  assert.ok(steps.some((s) => s.id === 'phq'));
+  assert.ok(!steps.some((s) => s.id === 'phq0'));
+
+  const ruleAns = toRuleAnswers({
+    needs: ['Studies'],
+    'Studies.stress': 'Quite',
+    deadline: 'week',
+    consequence: 'penalty',
+    contactMethod: 'email',
+    contactDetail: 'aarav@uni.edu',
+    impact: 'Some days',
+    practicalUrgency: 'yes',
+    safety: 'Yes',
+  });
+  assert.equal(ruleAns.consequence, 'penalty');
+  assert.equal(ruleAns.contactDetail, 'aarav@uni.edu');
+  assert.ok(explainMatchReason('Academic Advising', ruleAns).includes('academic penalty'));
+  assert.ok(buildTemplateSummary(ruleAns).join(' ').includes('aarav@uni.edu'));
+
+  const housingRisk = evaluateRules({ safety: 'Yes', practicalUrgency: 'yes', needs: ['Housing'], deadline: 'month', consequence: 'housing', phq: null });
+  assert.equal(housingRisk.priority, '3-Moderate');
 });

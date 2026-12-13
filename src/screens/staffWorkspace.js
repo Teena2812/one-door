@@ -1,5 +1,5 @@
-// Staff / Team Lead / Admin Desktop Workspace
-// Enforces role permissions, exact reconciled counts, in-app Break-Glass modal, real duplicate merge, and 12-team capacity.
+// Staff / Team Lead / Admin Workspace (Shared brand identity, 4 KPI cards, slide-over drawer preserving scroll,
+// mobile cards <720px, 12-team capacity bars, grouped directory, transparent rules + auto-scroll dry-run, Break-Glass)
 import {
   PRIORITIES,
   RULE_MATRIX,
@@ -27,6 +27,8 @@ import {
   esc,
   priorityPill,
   statusPill,
+  teamBadge,
+  lineIcon,
   iconAlert,
   iconClock,
   iconCheck,
@@ -35,12 +37,34 @@ import {
 
 const PRIORITY_RANK = { '1-Critical': 0, '2-High': 1, '3-Moderate': 2, '4-Low': 3 };
 
+function prioBorderClass(priority) {
+  if (priority === '1-Critical') return 'prio-border-1';
+  if (priority === '2-High') return 'prio-border-2';
+  if (priority === '3-Moderate') return 'prio-border-3';
+  return 'prio-border-4';
+}
+
 function formatAge(createdAt) {
   const hrs = (Date.now() - createdAt) / 3600e3;
   if (hrs < 1) return `${Math.max(1, Math.round(hrs * 60))}m`;
   if (hrs < 24) return `${hrs.toFixed(1)}h`;
   return `${Math.round(hrs / 24)}d`;
 }
+
+const DIRECTORY_GROUPS = [
+  {
+    title: 'Wellbeing & Crisis Support',
+    teams: ['Duty Crisis Team', 'Counselling', 'Wellbeing Advisers', 'Campus Health Centre'],
+  },
+  {
+    title: 'Financial & Practical Support',
+    teams: ['Student Finance', 'Scholarships & Aid', 'Housing Office', 'International Student Desk'],
+  },
+  {
+    title: 'Academic, Access & Peer Support',
+    teams: ['Academic Advising', 'Disability & Access', 'Peer Support', 'Careers & Internships'],
+  },
+];
 
 export function renderStaffWorkspace(container, { section = 'queue', navigate }) {
   const session = getSession();
@@ -124,9 +148,9 @@ export function renderStaffWorkspace(container, { section = 'queue', navigate })
 
     const sidebarActiveCount = session.role === 'admin'
       ? 0
-      : applyTabScope(all.filter((c) => c.status !== 'Closed' && c.status !== 'Resolved'), session.role === 'lead' ? 'team' : 'team').length;
+      : applyTabScope(all.filter((c) => c.status !== 'Closed' && c.status !== 'Resolved'), 'team').length;
 
-    return { list: scoped, settings, tabCounts, sidebarActiveCount };
+    return { list: scoped, all, settings, tabCounts, sidebarActiveCount };
   }
 
   function openCaseWithGuard(c) {
@@ -145,12 +169,9 @@ export function renderStaffWorkspace(container, { section = 'queue', navigate })
     selectedCaseId = c.id;
     resolveDispChoice = c.disposition || 'Resolved';
     draw();
-    setTimeout(() => {
-      container.querySelector('#staff-case-drawer')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-    }, 30);
   }
 
-  function draw() {
+  function draw(scrollTargetId = null) {
     const allCases = listAllCases();
     const openCritical = allCases.filter((c) => c.priority === '1-Critical' && c.status !== 'Closed' && c.status !== 'Resolved');
     const settings = getSettings();
@@ -158,6 +179,16 @@ export function renderStaffWorkspace(container, { section = 'queue', navigate })
     const isLeadOrAdmin = session.role === 'lead' || session.role === 'admin';
     const { list, tabCounts, sidebarActiveCount } = getFilteredCases();
     const isFiltered = Boolean(searchQuery.trim()) || filterPriority !== 'ALL' || filterStatus !== 'OPEN';
+
+    // KPI counts based on visible team/lead scope of open cases
+    const openScope = applyTabScope(allCases.filter((c) => c.status !== 'Closed' && c.status !== 'Resolved'), 'team');
+    const now = Date.now();
+    const waitingCount = openScope.filter((c) => c.status === 'Received' || !c.assignedTo).length;
+    const dueTodayCount = openScope.filter((c) => c.targetAt >= now && (c.targetAt - now) <= 24 * 3600e3).length;
+    const overdueCount = openScope.filter((c) => c.targetAt < now || c.priority === '1-Critical').length;
+    const capacityLeft = session.role === 'staff'
+      ? (capMap[session.team]?.openSlots ?? 0)
+      : Object.values(capMap).reduce((sum, item) => sum + (item.openSlots || 0), 0);
 
     let mainHtml = '';
 
@@ -169,16 +200,36 @@ export function renderStaffWorkspace(container, { section = 'queue', navigate })
         <div class="stack-16">
           <div class="row-between">
             <div>
-              <h1 style="font-size:24px;line-height:32px;" tabindex="-1">Priority Queue</h1>
+              <h1 class="student-heading" style="font-size:28px;line-height:36px;" tabindex="-1">Priority Queue</h1>
               <p class="small muted">Signed in as <strong>${esc(session.name)}</strong> (${esc(session.team)}) · Sorted by ServiceNow priority, then time to target</p>
             </div>
             <div class="row-wrap">
               <label class="sr-only" for="staff-search">Search case ID, team, or need</label>
-              <input id="staff-search" class="input" style="min-height:40px;width:220px;" type="search" placeholder="Search case ID or team" value="${esc(searchQuery)}">
-              <button type="button" class="choice-chip${onDuty ? ' selected' : ''}" style="min-height:40px;" id="toggle-duty" aria-pressed="${onDuty}">
+              <input id="staff-search" class="input" style="min-height:42px;width:230px;" type="search" placeholder="Search case ID or team" value="${esc(searchQuery)}">
+              <button type="button" class="choice-chip${onDuty ? ' selected' : ''}" style="min-height:42px;" id="toggle-duty" aria-pressed="${onDuty}">
                 ${onDuty ? 'On duty' : 'Off duty'}
               </button>
-              <button type="button" class="btn-quiet" style="min-height:40px;" id="staff-reset-demo">Reset demo</button>
+              <button type="button" class="btn-quiet" style="min-height:42px;" id="staff-reset-demo">Reset demo</button>
+            </div>
+          </div>
+
+          <!-- 4 KPI Cards -->
+          <div class="kpi-grid">
+            <div class="kpi-card">
+              <div class="caption">Waiting</div>
+              <div class="kpi-val">${waitingCount}</div>
+            </div>
+            <div class="kpi-card">
+              <div class="caption">Due today</div>
+              <div class="kpi-val">${dueTodayCount}</div>
+            </div>
+            <div class="kpi-card">
+              <div class="caption">Overdue / Critical</div>
+              <div class="kpi-val" style="color:${overdueCount > 0 ? 'var(--error)' : 'var(--text)'};">${overdueCount}</div>
+            </div>
+            <div class="kpi-card">
+              <div class="caption">${session.role === 'staff' ? 'Team slots left' : 'Open slots (12 teams)'}</div>
+              <div class="kpi-val" style="color:var(--accent);">${capacityLeft}</div>
             </div>
           </div>
 
@@ -186,7 +237,7 @@ export function renderStaffWorkspace(container, { section = 'queue', navigate })
             <div class="banner info">
               ${iconCheck()}
               <div class="row-between" style="flex:1;">
-                <span><strong>Staff quick guide:</strong> Use <span class="mono">j/k</span> to move, <span class="mono">a</span> to accept, <span class="mono">r</span> to resolve. Amber = 75% of target used; Red = target missed &amp; escalated.</span>
+                <span><strong>Staff quick guide:</strong> Use <span class="mono">j/k</span> to move, <span class="mono">a</span> to accept, <span class="mono">r</span> to resolve, <span class="mono">Esc</span> to close drawer.</span>
                 <button type="button" class="btn-text" style="min-height:32px;" id="dismiss-tour">Got it</button>
               </div>
             </div>
@@ -197,19 +248,17 @@ export function renderStaffWorkspace(container, { section = 'queue', navigate })
               ${iconAlert()}
               <div class="row-between" style="flex:1;">
                 <span><strong>${openCritical.length} Critical safety alert(s) waiting</strong> — ${esc(openCritical[0].id)} (${esc(openCritical[0].studentName)})</span>
-                <button type="button" class="btn-primary" style="min-height:38px;padding:4px 12px;font-size:13px;" id="open-critical-now">Open now</button>
+                <button type="button" class="btn-primary" style="min-height:38px;padding:4px 14px;font-size:14px;" id="open-critical-now">Open now</button>
               </div>
             </div>
           ` : ''}
 
           <div class="row-between">
             <div class="row-wrap">
-              ${session.role !== 'admin' ? `
-                <button type="button" class="choice-chip${queueTab === 'mine' ? ' selected' : ''}" style="min-height:40px;" data-qtab="mine">Mine (${tabCounts.mine})</button>
-                <button type="button" class="choice-chip${queueTab === 'team' ? ' selected' : ''}" style="min-height:40px;" data-qtab="team">My Team (${tabCounts.team})</button>
-                <button type="button" class="choice-chip${queueTab === 'unassigned' ? ' selected' : ''}" style="min-height:40px;" data-qtab="unassigned">Unassigned (${tabCounts.unassigned})</button>
-                <button type="button" class="choice-chip${queueTab === 'all' ? ' selected' : ''}" style="min-height:40px;" data-qtab="all">All Teams (${tabCounts.all})</button>
-              ` : ''}
+              <button type="button" class="choice-chip${queueTab === 'mine' ? ' selected' : ''}" style="min-height:40px;" data-qtab="mine">Mine (${tabCounts.mine})</button>
+              <button type="button" class="choice-chip${queueTab === 'team' ? ' selected' : ''}" style="min-height:40px;" data-qtab="team">My Team (${tabCounts.team})</button>
+              <button type="button" class="choice-chip${queueTab === 'unassigned' ? ' selected' : ''}" style="min-height:40px;" data-qtab="unassigned">Unassigned (${tabCounts.unassigned})</button>
+              <button type="button" class="choice-chip${queueTab === 'all' ? ' selected' : ''}" style="min-height:40px;" data-qtab="all">All Teams (${tabCounts.all})</button>
             </div>
             <div class="row-wrap">
               <select id="filter-prio" class="demo-select" aria-label="Filter priority">
@@ -225,67 +274,96 @@ export function renderStaffWorkspace(container, { section = 'queue', navigate })
             </div>
           </div>
 
-          <div class="staff-content-grid ${canShowDrawer ? 'with-drawer' : ''}">
-            <div class="queue-table-wrap">
-              ${session.role === 'admin' ? `
-                <div style="padding:28px;text-align:center;" class="muted">
-                  Admin accounts manage rules, targets, and audit logs. Student case content is hidden by default.
-                </div>
-              ` : list.length === 0 ? `
-                <div style="padding:36px;text-align:center;justify-items:center;" class="stack-12">
-                  <strong>${isFiltered ? 'No cases match your search or filters.' : 'All caught up. Nothing waiting for your team.'}</strong>
-                  ${isFiltered ? `
-                    <button type="button" class="btn-secondary" style="min-height:40px;padding:6px 14px;font-size:14px;" id="clear-queue-filters">Clear search &amp; filters</button>
-                  ` : `
-                    <span class="small muted">Switch to "All Teams" or change filters to inspect other sample cases.</span>
-                  `}
-                </div>
+          ${list.length === 0 ? `
+            <div class="card" style="padding:36px;text-align:center;justify-items:center;" class="stack-12">
+              <strong style="display:block;margin-bottom:8px;">${isFiltered ? 'No cases match your search or filters.' : 'All caught up. Nothing waiting for your team.'}</strong>
+              ${isFiltered ? `
+                <button type="button" class="btn-secondary" style="min-height:40px;padding:6px 14px;font-size:14.5px;" id="clear-queue-filters">Clear search &amp; filters</button>
               ` : `
-                <table class="queue-table">
-                  <thead>
-                    <tr>
-                      <th>Priority</th>
-                      <th>Case ID</th>
-                      <th>Needs</th>
-                      <th>Status</th>
-                      <th>Age</th>
-                      <th>Time to target</th>
-                      <th>Assigned to</th>
-                      <th>Contact</th>
-                      <th></th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    ${list.map((c) => {
-                      const clk = clockState(c.createdAt, c.priority, Date.now(), settings.targetHours);
-                      const clkClass = clk === 'red' ? 'pill-error' : clk === 'amber' ? 'pill-warning' : 'pill-neutral';
-                      const isSel = selectedCaseId === c.id;
-                      const isAccepted = c.status !== 'Received';
-                      return `
-                        <tr class="queue-row${isSel ? ' selected' : ''}" data-case-id="${esc(c.id)}">
-                          <td class="nowrap">${priorityPill(c.priority)}</td>
-                          <td class="mono nowrap" style="font-weight:600;">${esc(c.id)}${c.sample ? ' <span class="caption">(Sample)</span>' : ''}</td>
-                          <td>${c.needs.map((n) => `<span class="pill pill-neutral" style="margin:1px;">${esc(n)}</span>`).join('')}</td>
-                          <td class="nowrap">${statusPill(c.status)}</td>
-                          <td class="tabular nowrap">${esc(formatAge(c.createdAt))}</td>
-                          <td class="nowrap"><span class="pill ${clkClass} tabular">${iconClock()}<span>${esc(timeRemainingText(c.targetAt))}</span></span></td>
-                          <td class="small">${esc(c.assignedTo || 'Unassigned')}</td>
-                          <td class="small muted nowrap">${esc(c.contactPreference || 'text')}</td>
-                          <td class="nowrap">
-                            ${!isAccepted
-                              ? `<button type="button" class="row-accept-btn" data-quick-accept="${esc(c.id)}">Accept</button>`
-                              : `<span class="caption">Accepted</span>`}
-                          </td>
-                        </tr>
-                      `;
-                    }).join('')}
-                  </tbody>
-                </table>
+                <span class="small muted">Switch to "All Teams" or change filters to inspect other sample cases.</span>
               `}
             </div>
+          ` : `
+            <!-- Desktop Queue Table -->
+            <div class="queue-table-wrap">
+              <table class="queue-table">
+                <thead>
+                  <tr>
+                    <th>Priority</th>
+                    <th>Case ID</th>
+                    <th>Needs</th>
+                    <th>Status</th>
+                    <th>Age</th>
+                    <th>Time to target</th>
+                    <th>Assigned to</th>
+                    <th>Contact</th>
+                    <th></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${list.map((c) => {
+                    const clk = clockState(c.createdAt, c.priority, now, settings.targetHours);
+                    const clkClass = clk === 'red' ? 'pill-error' : clk === 'amber' ? 'pill-amber' : 'pill-neutral';
+                    const isSel = selectedCaseId === c.id;
+                    const isAccepted = c.status !== 'Received';
+                    const isFresh = !c.sample && (now - c.createdAt) < 10 * 60 * 1000;
+                    return `
+                      <tr class="queue-row ${prioBorderClass(c.priority)}${isSel ? ' selected' : ''}${isFresh ? ' new-pulse' : ''}" data-case-id="${esc(c.id)}">
+                        <td style="white-space:nowrap;">${priorityPill(c.priority)}</td>
+                        <td class="mono" style="font-weight:600;white-space:nowrap;">
+                          ${esc(c.id)}
+                          ${isFresh ? `<span class="pill pill-info" style="min-height:22px;padding:1px 8px;font-size:12px;">New</span>` : ''}
+                          ${c.sample ? ' <span class="caption">(Sample)</span>' : ''}
+                        </td>
+                        <td>${c.needs.map((n) => `<span class="pill pill-neutral" style="margin:1px;">${esc(n)}</span>`).join('')}</td>
+                        <td style="white-space:nowrap;">${statusPill(c.status)}</td>
+                        <td class="tabular" style="white-space:nowrap;">${esc(formatAge(c.createdAt))}</td>
+                        <td style="white-space:nowrap;"><span class="pill ${clkClass} tabular">${iconClock()}<span>${esc(timeRemainingText(c.targetAt))}</span></span></td>
+                        <td class="small">${esc(c.assignedTo || 'Unassigned')}</td>
+                        <td class="small muted" style="white-space:nowrap;">${esc(c.contactPreference || 'text')}</td>
+                        <td style="white-space:nowrap;">
+                          ${!isAccepted
+                            ? `<button type="button" class="row-accept-btn" data-quick-accept="${esc(c.id)}">Accept</button>`
+                            : `<span class="caption">Accepted</span>`}
+                        </td>
+                      </tr>
+                    `;
+                  }).join('')}
+                </tbody>
+              </table>
+            </div>
 
-            ${canShowDrawer ? renderCaseDrawerHtml(selectedCase, allCases) : ''}
-          </div>
+            <!-- Mobile Queue Cards (<720px) -->
+            <div class="queue-mobile-cards">
+              ${list.map((c) => {
+                const clk = clockState(c.createdAt, c.priority, now, settings.targetHours);
+                const clkClass = clk === 'red' ? 'pill-error' : clk === 'amber' ? 'pill-amber' : 'pill-neutral';
+                const isAccepted = c.status !== 'Received';
+                const isFresh = !c.sample && (now - c.createdAt) < 10 * 60 * 1000;
+                return `
+                  <article class="card stack-12 queue-row ${prioBorderClass(c.priority)}${selectedCaseId === c.id ? ' selected' : ''}" data-case-id="${esc(c.id)}">
+                    <div class="row-between">
+                      <span class="mono" style="font-weight:700;">${esc(c.id)} ${isFresh ? '<span class="pill pill-info">New</span>' : ''}</span>
+                      ${priorityPill(c.priority)}
+                    </div>
+                    <div class="row-between">
+                      ${statusPill(c.status)}
+                      <span class="pill ${clkClass} tabular">${iconClock()}<span>${esc(timeRemainingText(c.targetAt))}</span></span>
+                    </div>
+                    <div class="small muted">${esc(c.needs.join(', '))} · ${esc(c.assignedTo || 'Unassigned')}</div>
+                    <div class="row-between">
+                      <span class="caption">${esc(c.studentName)}</span>
+                      ${!isAccepted
+                        ? `<button type="button" class="row-accept-btn" data-quick-accept="${esc(c.id)}">Accept</button>`
+                        : `<span class="caption">Accepted</span>`}
+                    </div>
+                  </article>
+                `;
+              }).join('')}
+            </div>
+          `}
+
+          ${canShowDrawer ? renderCaseDrawerOverlayHtml(selectedCase, allCases) : ''}
         </div>
       `;
     } else if (activeSection === 'capacity') {
@@ -294,27 +372,38 @@ export function renderStaffWorkspace(container, { section = 'queue', navigate })
         <div class="stack-24">
           <div class="row-between">
             <div>
-              <h1 style="font-size:24px;line-height:32px;" tabindex="-1">12-Team Capacity &amp; Fallback Ladder</h1>
+              <h1 class="student-heading" style="font-size:28px;line-height:36px;" tabindex="-1">12-Team Capacity &amp; Fallback Ladder</h1>
               <p class="small muted">
                 ${canEditAny
                   ? 'All 12 university teams shown. Editing open slots updates the student-facing earliest working-day date live.'
                   : `Showing all 12 teams. As ${esc(session.team)}, you can edit your own team's capacity; other teams are read-only.`}
               </p>
             </div>
-            ${canEditAny ? `<button type="button" class="btn-secondary" style="min-height:42px;padding:6px 14px;font-size:14px;" id="cap-reset-btn">Reset sample capacity</button>` : ''}
+            ${canEditAny ? `<button type="button" class="btn-secondary" style="min-height:42px;padding:6px 14px;font-size:14.5px;" id="cap-reset-btn">Reset sample capacity</button>` : ''}
           </div>
 
           <div class="grid-2">
             ${Object.entries(capMap).map(([teamName, cap]) => {
               const canEditThisTeam = canEditAny || session.team === teamName;
-              const badgeCls = cap.state === 'Full' ? 'pill-error' : cap.state === 'Limited' ? 'pill-warning' : 'pill-success';
+              const badgeCls = cap.state === 'Full' ? 'pill-error' : cap.state === 'Limited' ? 'pill-amber' : 'pill-success';
+              const maxBar = Math.max(8, cap.openSlots || 0);
+              const pct = cap.state === 'Full' ? 100 : Math.min(100, Math.round(((maxBar - cap.openSlots) / maxBar) * 100));
               return `
                 <article class="card stack-12">
                   <div class="row-between">
-                    <strong>${esc(teamName)}</strong>
+                    ${teamBadge(teamName)}
                     <span class="pill ${badgeCls}">${esc(cap.state)}</span>
                   </div>
-                  <div class="caption">Last updated: ${new Date(cap.lastUpdated || Date.now()).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} · Held for 2-High: ${cap.heldForHigh}</div>
+
+                  <div class="stack-8" style="gap:4px;">
+                    <div class="row-between caption">
+                      <span>Load / Open slots: <strong>${cap.openSlots}</strong></span>
+                      <span>Held for 2-High: ${cap.heldForHigh}</span>
+                    </div>
+                    <div class="cap-bar-track" aria-hidden="true">
+                      <div class="cap-bar-fill${cap.state === 'Full' || cap.state === 'Limited' ? ' amber' : ''}" style="width:${pct}%;"></div>
+                    </div>
+                  </div>
 
                   <div class="grid-2" style="gap:10px;">
                     <div class="field">
@@ -327,8 +416,13 @@ export function renderStaffWorkspace(container, { section = 'queue', navigate })
                     </div>
                   </div>
 
+                  <div class="stack-8" style="gap:2px;">
+                    <span class="caption">Fallback ladder: <strong>${esc(cap.equivalent || 'Tele-support')}</strong></span>
+                    ${cap.interimAction ? `<span class="caption">Interim action: ${esc(cap.interimAction)}</span>` : ''}
+                  </div>
+
                   <div class="row-between">
-                    <span class="caption">Fallback: ${esc(cap.equivalent || 'Tele-support')}</span>
+                    <span class="caption">Updated ${new Date(cap.lastUpdated || now).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
                     ${canEditThisTeam ? `
                       <div class="row-wrap">
                         <button type="button" class="row-accept-btn" data-cap-state="${esc(teamName)}" data-state="Open">Set Open</button>
@@ -344,23 +438,35 @@ export function renderStaffWorkspace(container, { section = 'queue', navigate })
       `;
     } else if (activeSection === 'directory') {
       mainHtml = `
-        <div class="stack-16">
+        <div class="stack-24">
           <div>
-            <h1 style="font-size:24px;line-height:32px;" tabindex="-1">12-Department Service Directory</h1>
+            <h1 class="student-heading" style="font-size:28px;line-height:36px;" tabindex="-1">12-Department Service Directory</h1>
             <p class="small muted">Maintained by: <strong>${esc(SERVICE_DIRECTORY_OWNER)}</strong></p>
           </div>
-          <div class="grid-2">
-            ${SERVICE_DIRECTORY.map((d) => `
-              <article class="card stack-8">
-                <div class="row-between">
-                  <strong>${esc(d.name)}</strong>
-                  <span class="caption">${esc(d.hours)}</span>
+
+          ${DIRECTORY_GROUPS.map((grp) => {
+            const teams = grp.teams
+              .map((name) => SERVICE_DIRECTORY.find((d) => d.name === name))
+              .filter(Boolean);
+            return `
+              <section class="stack-12">
+                <p class="eyebrow">${esc(grp.title)}</p>
+                <div class="grid-2">
+                  ${teams.map((d) => `
+                    <article class="card stack-8">
+                      <div class="row-between">
+                        ${teamBadge(d.name)}
+                        <span class="caption">${esc(d.hours)}</span>
+                      </div>
+                      <p class="small">${esc(d.handles)}</p>
+                      <p class="caption"><strong>Lead:</strong> ${esc(d.lead)} · <strong>Contact:</strong> ${esc(d.contact)}</p>
+                      <p class="caption"><strong>Location:</strong> ${esc(d.location || 'Student Services Hub')}</p>
+                    </article>
+                  `).join('')}
                 </div>
-                <p class="small muted">${esc(d.handles)}</p>
-                <p class="caption">Lead: ${esc(d.lead)} · Contact: ${esc(d.contact)}</p>
-              </article>
-            `).join('')}
-          </div>
+              </section>
+            `;
+          }).join('')}
         </div>
       `;
     } else if (activeSection === 'settings') {
@@ -368,12 +474,12 @@ export function renderStaffWorkspace(container, { section = 'queue', navigate })
       mainHtml = `
         <div class="stack-24">
           <div>
-            <h1 style="font-size:24px;line-height:32px;" tabindex="-1">Settings, Rule Matrix &amp; Audit Log</h1>
+            <h1 class="student-heading" style="font-size:28px;line-height:36px;" tabindex="-1">Settings, Written Rule Matrix &amp; Audit Log</h1>
             <p class="small muted">Rule version: <span class="mono">${esc(settings.ruleVersion)}</span> · Clinician sign-off: <strong>${settings.clinicianApproved ? 'Approved' : 'Pending clinician review'}</strong></p>
           </div>
 
           ${!isLeadOrAdmin ? `
-            <div class="banner warning">
+            <div class="banner amber">
               ${iconAlert()}
               <span>Lead or Admin role required to edit response target times, retention window, or clinician sign-off. View-only mode active for Staff.</span>
             </div>
@@ -383,7 +489,7 @@ export function renderStaffWorkspace(container, { section = 'queue', navigate })
             <div class="row-between">
               <strong>Response Target Hours &amp; Retention Policy (Lead / Admin only)</strong>
               ${isLeadOrAdmin ? `
-                <button type="button" class="btn-secondary" style="min-height:40px;padding:4px 12px;font-size:13px;" id="toggle-clinician-signoff">
+                <button type="button" class="btn-secondary" style="min-height:40px;padding:4px 12px;font-size:14px;" id="toggle-clinician-signoff">
                   ${settings.clinicianApproved ? 'Mark sign-off pending' : 'Record clinician sign-off (Demo)'}
                 </button>
               ` : ''}
@@ -410,8 +516,11 @@ export function renderStaffWorkspace(container, { section = 'queue', navigate })
 
           <div class="card stack-12">
             <div class="row-between">
-              <strong>Written Rule Matrix (No AI decisions)</strong>
-              <button type="button" class="btn-secondary" style="min-height:40px;padding:4px 12px;font-size:13px;" id="run-dry-test">Dry-run against 4 sample personas</button>
+              <div>
+                <strong>Written Rule Matrix</strong>
+                <p class="caption">No AI, no hidden scoring — deterministic university rules reviewable by leads.</p>
+              </div>
+              <button type="button" class="btn-secondary" style="min-height:40px;padding:4px 14px;font-size:14px;" id="run-dry-test">Dry-run against 4 sample personas</button>
             </div>
             <div class="queue-table-wrap">
               <table class="queue-table">
@@ -421,10 +530,10 @@ export function renderStaffWorkspace(container, { section = 'queue', navigate })
                 <tbody>
                   ${RULE_MATRIX.map((r) => `
                     <tr>
-                      <td class="mono nowrap"><strong>${esc(r.id)}</strong></td>
+                      <td class="mono" style="white-space:nowrap;"><strong>${esc(r.id)}</strong></td>
                       <td class="small">${esc(r.condition)}</td>
                       <td class="small">${esc(r.route)}</td>
-                      <td class="nowrap">${r.priority.startsWith('1-') || r.priority.startsWith('2-') || r.priority.startsWith('3-') || r.priority.startsWith('4-') ? priorityPill(r.priority) : esc(r.priority)}</td>
+                      <td style="white-space:nowrap;">${r.priority.startsWith('1-') || r.priority.startsWith('2-') || r.priority.startsWith('3-') || r.priority.startsWith('4-') ? priorityPill(r.priority) : esc(r.priority)}</td>
                       <td class="caption">${esc(r.clinicianReview)}</td>
                     </tr>
                   `).join('')}
@@ -432,12 +541,12 @@ export function renderStaffWorkspace(container, { section = 'queue', navigate })
               </table>
             </div>
             ${dryRunResults ? `
-              <div class="card-subtle stack-8">
+              <div class="card-subtle stack-8" id="dry-run-output">
                 <strong class="small">Dry-run simulation output:</strong>
                 ${dryRunResults.map((d) => `
                   <div class="row-between small">
                     <span>${esc(d.label)}</span>
-                    <span>${priorityPill(d.out.priority)} · <span class="mono">${esc(d.out.ruleId)}</span> -> ${esc(d.out.services.join(', '))}</span>
+                    <span>${priorityPill(d.out.priority)} · <span class="mono">${esc(d.out.ruleId)}</span> → ${esc(d.out.services.join(', '))}</span>
                   </div>
                 `).join('')}
               </div>
@@ -449,7 +558,7 @@ export function renderStaffWorkspace(container, { section = 'queue', navigate })
             <div class="stack-8" style="max-height:260px;overflow-y:auto;">
               ${audit.length === 0 ? '<p class="small muted">No audit entries yet.</p>' : audit.map((a) => `
                 <div class="row-between small" style="border-bottom:1px solid var(--border);padding-bottom:6px;">
-                  <span><strong class="mono">${esc(a.action)}</strong> · ${esc(a.actor)} -> ${esc(a.target)} ${a.detail ? `(${esc(a.detail)})` : ''}</span>
+                  <span><strong class="mono">${esc(a.action)}</strong> · ${esc(a.actor)} → ${esc(a.target)} ${a.detail ? `(${esc(a.detail)})` : ''}</span>
                   <span class="caption">${new Date(a.at).toLocaleTimeString()}</span>
                 </div>
               `).join('')}
@@ -460,31 +569,34 @@ export function renderStaffWorkspace(container, { section = 'queue', navigate })
     }
 
     container.innerHTML = `
-      <div class="staff-layout screen-enter">
+      <div class="staff-layout">
         <aside class="staff-sidebar" aria-label="Staff navigation">
-          <button type="button" class="side-nav-btn" data-staff-nav="queue" aria-current="${activeSection === 'queue' ? 'page' : 'false'}">
-            <span>Queue</span><span class="pill pill-neutral">${sidebarActiveCount}</span>
-          </button>
+          ${session.role !== 'admin' ? `
+            <button type="button" class="side-nav-btn" data-staff-nav="queue" aria-current="${activeSection === 'queue' ? 'page' : 'false'}">
+              <span class="side-nav-btn-left">${lineIcon('folder', 17)}<span>Queue</span></span>
+              <span class="pill pill-neutral">${sidebarActiveCount}</span>
+            </button>
+          ` : ''}
           <button type="button" class="side-nav-btn" data-staff-nav="capacity" aria-current="${activeSection === 'capacity' ? 'page' : 'false'}">
-            <span>Capacity (12)</span>
+            <span class="side-nav-btn-left">${lineIcon('compass', 17)}<span>Capacity (12)</span></span>
           </button>
           <button type="button" class="side-nav-btn" data-staff-nav="directory" aria-current="${activeSection === 'directory' ? 'page' : 'false'}">
-            <span>12 Teams</span>
+            <span class="side-nav-btn-left">${lineIcon('users', 17)}<span>12 Teams</span></span>
           </button>
           <button type="button" class="side-nav-btn" data-staff-nav="settings" aria-current="${activeSection === 'settings' ? 'page' : 'false'}">
-            <span>Rules &amp; Audit</span>
+            <span class="side-nav-btn-left">${lineIcon('settings', 17)}<span>Rules &amp; Audit</span></span>
           </button>
         </aside>
 
-        <div class="staff-main">${mainHtml}</div>
+        <div class="staff-main card-enter">${mainHtml}</div>
       </div>
 
       ${breakGlassCandidate ? `
         <div class="sheet-backdrop open" id="bg-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="bg-modal-title">
           <div class="sheet-panel stack-16">
             <div class="row-between">
-              <h2 id="bg-modal-title" style="font-size:20px;">Break-glass access required</h2>
-              <button type="button" class="btn-quiet" style="min-height:36px;" id="bg-cancel-x">×</button>
+              <h2 id="bg-modal-title" class="student-heading" style="font-size:22px;">Break-glass access required</h2>
+              <button type="button" class="btn-quiet" style="min-height:36px;" id="bg-cancel-x" aria-label="Close">×</button>
             </div>
             <p class="small muted">
               Case <strong class="mono">${esc(breakGlassCandidate.id)}</strong> belongs to <strong>${esc(breakGlassCandidate.teams.join(', '))}</strong>.
@@ -505,9 +617,12 @@ export function renderStaffWorkspace(container, { section = 'queue', navigate })
     `;
 
     bindEvents();
+    if (scrollTargetId) {
+      container.querySelector(`#${scrollTargetId}`)?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
   }
 
-  function renderCaseDrawerHtml(c, allCases) {
+  function renderCaseDrawerOverlayHtml(c, allCases) {
     const isAccepted = c.status !== 'Received';
     const currentDisp = resolveDispChoice ?? (c.disposition || 'Resolved');
     const survivingCandidates = allCases.filter((other) => other.id !== c.id && other.status !== 'Closed');
@@ -515,115 +630,115 @@ export function renderStaffWorkspace(container, { section = 'queue', navigate })
     const currentOwnerKey = `${currentTeam}|${c.assignedTo || c.coordinator}`;
 
     return `
-      <aside class="case-drawer" id="staff-case-drawer" aria-label="Case detail">
-        <div class="row-between">
-          <div>
-            <span class="mono" style="font-weight:600;font-size:17px;">${esc(c.id)}</span>
-            <div class="caption">${esc(c.studentName)} · Rule ${esc(c.ruleId)} (${esc(c.ruleVersion)})</div>
-          </div>
-          <button type="button" class="btn-quiet" style="min-height:36px;" id="close-drawer">Close</button>
-        </div>
-
-        <div class="row-between">
-          ${priorityPill(c.priority)}
-          <span class="pill pill-neutral">Concern: ${esc(c.concernLevel || 'Standard')}</span>
-        </div>
-
-        <div class="card-subtle stack-8">
-          <strong class="caption">Approved summary (PHQ-4 item answers hidden)</strong>
-          ${c.summary.map((line) => `<p class="small">${esc(line)}</p>`).join('')}
-        </div>
-
-        <div class="stack-8 small">
-          <div><strong>Next step time:</strong> ${esc(c.nextDateText)}</div>
-          <div><strong>How they want to be reached:</strong> ${esc(c.contactPreference || 'text')} (${esc(c.timingPreference || 'anytime')})</div>
-          ${c.barriers?.length ? `<div class="row-wrap">${c.barriers.map((b) => `<span class="pill pill-neutral">${esc(b)}</span>`).join('')}</div>` : ''}
-          <div><strong>Deadline:</strong> ${esc(c.deadline || 'none')} · <strong>Owner:</strong> ${esc(c.assignedTo || 'Unassigned')}</div>
-          ${c.subTasks && c.subTasks.length > 1 ? `
-            <div class="card-subtle" style="padding:10px 12px;">
-              <strong class="caption">Parent case sub-tasks (${c.subTasks.length} teams)</strong>
-              ${c.subTasks.map((st) => `<div class="caption" style="margin-top:4px;">${esc(st.team)} — ${esc(st.owner)} (${esc(st.status)})</div>`).join('')}
+      <div class="drawer-overlay-backdrop" id="drawer-backdrop">
+        <aside class="drawer-overlay-panel" id="staff-case-drawer" role="dialog" aria-modal="true" aria-label="Case detail ${esc(c.id)}">
+          <div class="row-between">
+            <div>
+              <span class="mono" style="font-weight:700;font-size:18px;">${esc(c.id)}</span>
+              <div class="caption">${esc(c.studentName)} · Rule ${esc(c.ruleId)} (${esc(c.ruleVersion)})</div>
             </div>
-          ` : ''}
-        </div>
+            <button type="button" class="btn-quiet" style="min-height:36px;" id="close-drawer">Close ×</button>
+          </div>
 
-        <div class="row-wrap">
-          ${!isAccepted
-            ? `<button type="button" class="btn-primary" style="min-height:42px;padding:6px 14px;font-size:14px;" id="drawer-accept">Accept</button>`
-            : `<span class="pill pill-success">${iconCheck()}<span>Accepted</span></span>`}
-          <select id="drawer-status-sel" class="demo-select" style="min-height:42px;">
-            ${['Received', 'Assigned', 'In touch', 'In progress', 'Resolved', 'Closed']
-              .filter((s) => ['Received', 'Assigned', 'In touch', 'In progress'].includes(s) || c.status === s)
-              .map((s) => `<option value="${esc(s)}"${c.status === s ? ' selected' : ''}>${esc(s)}</option>`)
-              .join('')}
-          </select>
-          <button type="button" class="btn-secondary" style="min-height:42px;padding:6px 12px;font-size:14px;" id="drawer-status-save">Update status</button>
-        </div>
+          <div class="row-between">
+            ${priorityPill(c.priority)}
+            <span class="pill pill-neutral">Concern: ${esc(c.concernLevel || 'Standard')}</span>
+          </div>
 
-        <div class="card stack-8" style="padding:12px;">
-          <strong class="caption">Reassign (handover note required)</strong>
+          <div class="card-subtle stack-8">
+            <strong class="caption">Approved summary (PHQ-4 item answers hidden)</strong>
+            ${c.summary.map((line) => `<p class="small">${esc(line)}</p>`).join('')}
+          </div>
+
+          <div class="stack-8 small">
+            <div><strong>Next step time:</strong> ${esc(c.nextDateText)}</div>
+            <div><strong>How they want to be reached:</strong> ${esc(c.contactPreference || 'text')}${c.contactDetail ? ` (${esc(c.contactDetail)})` : ''} · ${esc(c.timingPreference || 'anytime')}</div>
+            ${c.barriers?.length ? `<div class="row-wrap">${c.barriers.map((b) => `<span class="pill pill-neutral">${esc(b)}</span>`).join('')}</div>` : ''}
+            <div><strong>Deadline:</strong> ${esc(c.deadline || 'none')} · <strong>Owner:</strong> ${esc(c.assignedTo || 'Unassigned')}</div>
+            ${c.subTasks && c.subTasks.length > 1 ? `
+              <div class="card-subtle" style="padding:10px 12px;">
+                <strong class="caption">Parent case sub-tasks (${c.subTasks.length} teams)</strong>
+                ${c.subTasks.map((st) => `<div class="caption" style="margin-top:4px;">${esc(st.team)} — ${esc(st.owner)} (${esc(st.status)})</div>`).join('')}
+              </div>
+            ` : ''}
+          </div>
+
           <div class="row-wrap">
-            <select id="reassign-team" class="demo-select" style="flex:1;">
+            ${!isAccepted
+              ? `<button type="button" class="btn-primary" style="min-height:42px;padding:6px 14px;font-size:14.5px;" id="drawer-accept">Accept</button>`
+              : `<span class="pill pill-success">${iconCheck()}<span>Accepted</span></span>`}
+            <select id="drawer-status-sel" class="demo-select" style="min-height:42px;">
+              ${['Received', 'Assigned', 'In touch', 'In progress', 'Resolved', 'Closed']
+                .filter((s) => ['Received', 'Assigned', 'In touch', 'In progress'].includes(s) || c.status === s)
+                .map((s) => `<option value="${esc(s)}"${c.status === s ? ' selected' : ''}>${esc(s)}</option>`)
+                .join('')}
+            </select>
+            <button type="button" class="btn-secondary" style="min-height:42px;padding:6px 12px;font-size:14.5px;" id="drawer-status-save">Update status</button>
+          </div>
+
+          <div class="card stack-8" style="padding:14px;">
+            <strong class="caption">Reassign (handover note required)</strong>
+            <select id="reassign-team" class="demo-select">
               <option value="">Current: ${esc(c.assignedTo || 'Unassigned')} — choose new owner</option>
               ${SERVICE_DIRECTORY.map((d) => {
                 const val = `${d.name}|${d.staff[0]}`;
                 return `<option value="${esc(val)}"${val === currentOwnerKey ? ' selected' : ''}>${esc(d.name)} — ${esc(d.staff[0])}</option>`;
               }).join('')}
             </select>
+            <input id="reassign-note" class="input" style="min-height:42px;" type="text" placeholder="Handover note so student never repeats story...">
+            <button type="button" class="btn-secondary" style="min-height:42px;font-size:14.5px;" id="drawer-reassign-btn">Reassign with note</button>
           </div>
-          <input id="reassign-note" class="input" style="min-height:40px;" type="text" placeholder="Handover note so student never repeats story...">
-          <button type="button" class="btn-secondary" style="min-height:40px;font-size:13px;" id="drawer-reassign-btn">Reassign with note</button>
-        </div>
 
-        <div class="card stack-8" style="padding:12px;">
-          <strong class="caption">Resolve / Disposition</strong>
-          <div class="row-wrap">
-            <select id="resolve-disp" class="demo-select" style="flex:1;">
-              <option value="Resolved"${currentDisp === 'Resolved' ? ' selected' : ''}>Resolved (help reached student)</option>
-              <option value="Duplicate"${currentDisp === 'Duplicate' ? ' selected' : ''}>Duplicate (merge into surviving case)</option>
-              <option value="Test / not genuine"${currentDisp === 'Test / not genuine' ? ' selected' : ''}>Test / not genuine</option>
-              <option value="Unreachable"${currentDisp === 'Unreachable' ? ' selected' : ''}>Unreachable (neutral no-response)</option>
-            </select>
-            <button type="button" class="btn-primary" style="min-height:40px;padding:6px 14px;font-size:13px;" id="drawer-resolve-btn">Apply</button>
-          </div>
-          ${currentDisp === 'Duplicate' && survivingCandidates.length > 0 ? `
-            <div class="stack-8" style="margin-top:4px;">
-              <label class="caption" for="merge-surviving-id">Surviving case to keep &amp; notify student:</label>
-              <select id="merge-surviving-id" class="demo-select">
-                ${survivingCandidates.map((sc) => `<option value="${esc(sc.id)}">${esc(sc.id)} · ${esc(sc.studentName)} (${esc(sc.teams[0])})</option>`).join('')}
+          <div class="card stack-8" style="padding:14px;">
+            <strong class="caption">Resolve / Disposition</strong>
+            <div class="row-wrap">
+              <select id="resolve-disp" class="demo-select" style="flex:1;">
+                <option value="Resolved"${currentDisp === 'Resolved' ? ' selected' : ''}>Resolved (help reached student)</option>
+                <option value="Duplicate"${currentDisp === 'Duplicate' ? ' selected' : ''}>Duplicate (merge into surviving case)</option>
+                <option value="Test / not genuine"${currentDisp === 'Test / not genuine' ? ' selected' : ''}>Test / not genuine</option>
+                <option value="Unreachable"${currentDisp === 'Unreachable' ? ' selected' : ''}>Unreachable (neutral no-response)</option>
               </select>
+              <button type="button" class="btn-primary" style="min-height:42px;padding:6px 14px;font-size:14.5px;" id="drawer-resolve-btn">Apply</button>
             </div>
-          ` : ''}
-        </div>
-
-        <div class="stack-8">
-          <strong class="caption">In-app messages</strong>
-          <div class="msg-list" style="max-height:140px;">
-            ${c.messages.length === 0 ? '<p class="caption">No messages yet.</p>' : c.messages.map((m) => `
-              <div class="msg-bubble ${m.from === 'staff' ? 'mine' : ''}">
-                <div class="caption">${esc(m.author)}</div>
-                <div>${esc(m.text)}</div>
+            ${currentDisp === 'Duplicate' && survivingCandidates.length > 0 ? `
+              <div class="stack-8" style="margin-top:4px;">
+                <label class="caption" for="merge-surviving-id">Surviving case to keep &amp; notify student:</label>
+                <select id="merge-surviving-id" class="demo-select">
+                  ${survivingCandidates.map((sc) => `<option value="${esc(sc.id)}">${esc(sc.id)} · ${esc(sc.studentName)} (${esc(sc.teams[0])})</option>`).join('')}
+                </select>
               </div>
-            `).join('')}
+            ` : ''}
           </div>
-          <form id="staff-msg-form" style="display:flex;gap:8px;">
-            <input id="staff-msg-input" class="input" style="min-height:40px;" type="text" placeholder="Message student in app...">
-            <button type="submit" class="btn-secondary" style="min-height:40px;padding:6px 12px;">Send</button>
-          </form>
-        </div>
 
-        <div class="stack-8">
-          <strong class="caption">Append-only status history</strong>
-          <div class="stack-8" style="max-height:140px;overflow-y:auto;">
-            ${[...c.history].reverse().map((h) => `
-              <div class="caption" style="border-left:2px solid var(--border);padding-left:8px;">
-                <strong>${esc(h.status)}</strong> by ${esc(h.by)} · ${new Date(h.at).toLocaleTimeString()}<br>
-                ${esc(h.note)}
-              </div>
-            `).join('')}
+          <div class="stack-8">
+            <strong class="caption">In-app messages</strong>
+            <div class="msg-list" style="max-height:140px;">
+              ${c.messages.length === 0 ? '<p class="caption">No messages yet.</p>' : c.messages.map((m) => `
+                <div class="msg-bubble ${m.from === 'staff' ? 'mine' : ''}">
+                  <div class="caption">${esc(m.author)}</div>
+                  <div>${esc(m.text)}</div>
+                </div>
+              `).join('')}
+            </div>
+            <form id="staff-msg-form" style="display:flex;gap:8px;">
+              <input id="staff-msg-input" class="input" style="min-height:42px;" type="text" placeholder="Message student in app...">
+              <button type="submit" class="btn-secondary" style="min-height:42px;padding:6px 12px;">Send</button>
+            </form>
           </div>
-        </div>
-      </aside>
+
+          <div class="stack-8">
+            <strong class="caption">Append-only status history</strong>
+            <div class="stack-8" style="max-height:140px;overflow-y:auto;">
+              ${[...c.history].reverse().map((h) => `
+                <div class="caption" style="border-left:2px solid var(--border);padding-left:8px;">
+                  <strong>${esc(h.status)}</strong> by ${esc(h.by)} · ${new Date(h.at).toLocaleTimeString()}<br>
+                  ${esc(h.note)}
+                </div>
+              `).join('')}
+            </div>
+          </div>
+        </aside>
+      </div>
     `;
   }
 
@@ -684,6 +799,12 @@ export function renderStaffWorkspace(container, { section = 'queue', navigate })
       breakGlassCandidate = null;
       draw();
     });
+    container.querySelector('#bg-modal-backdrop')?.addEventListener('click', (e) => {
+      if (e.target.id === 'bg-modal-backdrop') {
+        breakGlassCandidate = null;
+        draw();
+      }
+    });
     container.querySelector('#bg-confirm-btn')?.addEventListener('click', () => {
       const reason = container.querySelector('#bg-reason-input')?.value.trim();
       if (!reason) {
@@ -700,9 +821,6 @@ export function renderStaffWorkspace(container, { section = 'queue', navigate })
       resolveDispChoice = targetCase.disposition || 'Resolved';
       showToast(`Break-glass logged for ${targetCase.id}. Team Lead alerted.`);
       draw();
-      setTimeout(() => {
-        container.querySelector('#staff-case-drawer')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-      }, 30);
     });
 
     container.querySelectorAll('[data-qtab]').forEach((b) => {
@@ -738,7 +856,14 @@ export function renderStaffWorkspace(container, { section = 'queue', navigate })
       });
     });
 
-    // Drawer actions
+    // Slide-over drawer actions
+    container.querySelector('#drawer-backdrop')?.addEventListener('click', (e) => {
+      if (e.target.id === 'drawer-backdrop') {
+        selectedCaseId = null;
+        resolveDispChoice = null;
+        draw();
+      }
+    });
     container.querySelector('#close-drawer')?.addEventListener('click', () => {
       selectedCaseId = null;
       resolveDispChoice = null;
@@ -880,11 +1005,24 @@ export function renderStaffWorkspace(container, { section = 'queue', navigate })
         { label: 'PHQ-4 severe + Studies', out: evaluateRules({ safety: 'Yes', needs: ['Studies'], phq: [3, 3, 2, 2], impact: 'Most days' }) },
         { label: 'Money + Week deadline', out: evaluateRules({ safety: 'Yes', needs: ['Money'], phq: null, deadline: 'week', impact: 'Some days' }) },
       ];
-      draw();
+      draw('dry-run-output');
     });
   }
 
   function onKeyDown(e) {
+    if (e.key === 'Escape') {
+      if (breakGlassCandidate) {
+        breakGlassCandidate = null;
+        draw();
+        return;
+      }
+      if (selectedCaseId) {
+        selectedCaseId = null;
+        resolveDispChoice = null;
+        draw();
+        return;
+      }
+    }
     if (activeSection !== 'queue') return;
     if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) return;
     const { list: qList } = getFilteredCases();

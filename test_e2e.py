@@ -184,9 +184,9 @@ def check_playwright_e2e():
                 assert page.locator("#urgent-title").is_visible()
                 page.locator("#urgent-back-btn").click()
 
-                # Student check-in -> Plan -> Summary -> Verify -> Confirm -> Case Tracker
+                # Student check-in -> Plan -> Summary -> Verify in place -> Confirm -> Case Tracker
                 page.locator("#hero-start-btn").click()
-                page.locator("#guide-skip").click()
+                page.locator("#guide-start").click()
                 page.locator('[data-need="Money"]').click()
                 page.locator("#step-continue").click()
                 page.locator('[data-q="Money.stress"][data-val="Quite"]').click()
@@ -203,20 +203,22 @@ def check_playwright_e2e():
                 assert page.locator("#plan-to-summary").is_visible()
                 page.locator("#plan-to-summary").click()
                 page.locator("#sum-approve-btn").click()
-                page.locator("#btn-stu-sso").click()
+                page.locator("#inplace-sso").click()
                 assert page.locator("#confirm-view-case").is_visible()
                 case_id = page.locator("strong.mono").inner_text().strip()
                 page.locator("#confirm-view-case").click()
                 assert case_id in page.content()
 
-                # Switch to Staff Finance & verify case appears immediately
+                # Switch via Presenter Demo FAB to Staff Finance & verify case appears immediately
+                page.locator("#demo-fab-btn").click()
                 page.locator("#demo-role-select").select_option("staff_finance")
                 assert case_id in page.content()
-                page.locator(f'[data-case-id="{case_id}"]').click()
+                page.locator(f'.queue-row[data-case-id="{case_id}"] >> visible=true').first.click()
                 page.locator("#drawer-accept").click()
                 page.locator("#drawer-resolve-btn").click()
 
-                # Switch back to Student & confirm closure
+                # Switch back to Student via Presenter Demo FAB & confirm closure
+                page.locator("#demo-fab-btn").click()
                 page.locator("#demo-role-select").select_option("student")
                 page.goto(f"{base}#/case", wait_until="networkidle")
                 page.locator("#resolved-yes").click()

@@ -119,7 +119,7 @@ export function evaluateRules(a, ruleVersion = APP_META.ruleMatrixVersion) {
     priority = raisePriority(priority, '3-Moderate');
   }
 
-  if (a.deadline === 'week') {
+  if (a.deadline === 'week' || a.consequence === 'housing') {
     priority = bumpPriority(priority, '2-High');
   }
 
@@ -181,7 +181,7 @@ export function pickSlotOptions(serviceName, priority, capacityMap) {
   return options;
 }
 
-// Plain-language explanation of WHY each team was matched (Point 8)
+// Plain-language reasons for WHY each team was matched (array of crisp items for tick bullets)
 export function explainMatchReason(serviceName, a) {
   const needs = a.needs || [];
   const f = a.followUps || {};
@@ -194,16 +194,20 @@ export function explainMatchReason(serviceName, a) {
     if (f.Money?.missedBill) parts.push('a missed rent or bill');
     if (a.practicalUrgency === 'no') parts.push('urgent food or shelter tonight');
     if (a.deadline === 'week') parts.push('a deadline within a week');
+    if (a.consequence === 'penalty') parts.push('risk of late fee or academic penalty');
     return parts.length
       ? `Because you told us about ${parts.join(', ')}.`
       : 'Matched for financial support and fee or bill options.';
   }
   if (serviceName === 'Housing Office') {
-    return a.practicalUrgency === 'no'
-      ? 'Because you need a safe place to stay and food tonight.'
-      : 'Because you selected housing support.';
+    if (a.practicalUrgency === 'no') return 'Because you need a safe place to stay and food tonight.';
+    if (a.consequence === 'housing') return 'Because missing your upcoming deadline risks losing housing or utilities.';
+    return 'Because you selected housing support.';
   }
   if (serviceName === 'Academic Advising') {
+    if (a.deadline === 'week' && a.consequence === 'penalty') {
+      return 'Because you have a studies deadline within a week with risk of academic penalty or missed exam.';
+    }
     return a.deadline === 'week'
       ? 'Because you asked about studies and have a deadline within a week.'
       : 'Because you asked for support with your studies.';
@@ -276,8 +280,13 @@ const BARRIER_PHRASE = {
   text: 'I would rather text than talk.',
   control: 'Please ask me before taking any step.',
 };
+const CONSEQUENCE_PHRASE = {
+  penalty: 'If this date passes, I face a late fee, academic penalty, or missed exam.',
+  housing: 'If this date passes, I risk losing housing or essential utilities.',
+  unsure: 'I am not sure yet what happens if the deadline passes.',
+};
 
-// Reflects ALL important facts the student gave (Point 4)
+// Reflects ALL important facts the student gave
 export function buildTemplateSummary(a) {
   const needs = (a.needs || []).filter((n) => NEED_PHRASE[n]).map((n) => NEED_PHRASE[n]);
   const followUps = a.followUps || {};
@@ -295,6 +304,7 @@ export function buildTemplateSummary(a) {
   if (followUps.Money?.missedBill) line1 += ' I recently missed a rent or bill payment.';
   if (a.deadline === 'week') line1 += ' I have a deadline within a week.';
   else if (a.deadline === 'month') line1 += ' I have a deadline within a month.';
+  if (CONSEQUENCE_PHRASE[a.consequence]) line1 += ` ${CONSEQUENCE_PHRASE[a.consequence]}`;
   if (a.leavingCourse) line1 += ' I have seriously thought about leaving my course.';
 
   const phqText = a.phq != null
@@ -313,8 +323,8 @@ export function buildTemplateSummary(a) {
 
   const barriersStr = (a.barriers || []).map((b) => BARRIER_PHRASE[b]).filter(Boolean).join(' ');
   const contactStr = a.contactMethod
-    ? `Preferred contact: ${a.contactMethod}${a.timing ? ` (${a.timing})` : ''}.`
-    : 'No specific contact method selected.';
+    ? `Preferred contact: ${a.contactMethod}${a.contactDetail ? ` (${a.contactDetail})` : ''}${a.timing ? ` · ${a.timing}` : ''}.`
+    : (a.contactDetail ? `Contact detail shared: ${a.contactDetail}.` : 'No specific contact method selected.');
   const extraStr = a.extraNote ? `In my words: "${a.extraNote}"` : '';
   const line3 = [barriersStr, contactStr, extraStr].filter(Boolean).join(' ');
 

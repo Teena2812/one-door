@@ -1,6 +1,6 @@
 // Check-in step configuration & answer normalizer
-// Leaving question is asked ONCE on its own general step (never repeated per need).
-// Contact preference and timing are NEVER preselected.
+// Leaving question is asked ONCE on courseDeadline; all 4 PHQ-4 items live on ONE screen;
+// Contact preference, detail, and timing are NEVER preselected.
 
 export const NEED_KEYS = ['Money', 'Housing', 'Studies', 'Health', 'Loneliness', 'Not sure'];
 export const FOLLOW_UP_NEEDS = ['Money', 'Housing', 'Studies', 'Loneliness'];
@@ -16,6 +16,7 @@ export const PHQ4_ITEMS = [
 export const BARRIER_KEYS = ['who-sees', 'understand', 'text', 'control'];
 export const CONTACT_METHODS = ['text', 'call', 'in-person', 'email'];
 export const TIMING_PREFS = ['morning', 'afternoon', 'anytime'];
+export const CONSEQUENCE_KEYS = ['penalty', 'housing', 'unsure', 'none'];
 
 export const STEPS = [
   { id: 'needs', show: (a) => !a.quickStart },
@@ -24,10 +25,7 @@ export const STEPS = [
   { id: 'studies', need: 'Studies', show: (a) => !a.quickStart && (a.needs || []).includes('Studies') },
   { id: 'loneliness', need: 'Loneliness', show: (a) => !a.quickStart && (a.needs || []).includes('Loneliness') },
   { id: 'courseDeadline', skippable: true, show: (a) => !a.quickStart },
-  { id: 'phq0', phqIndex: 0, skippable: true, show: (a) => !a.quickStart && !a.phqSkipped },
-  { id: 'phq1', phqIndex: 1, skippable: true, show: (a) => !a.quickStart && !a.phqSkipped },
-  { id: 'phq2', phqIndex: 2, skippable: true, show: (a) => !a.quickStart && !a.phqSkipped },
-  { id: 'phq3', phqIndex: 3, skippable: true, show: (a) => !a.quickStart && !a.phqSkipped },
+  { id: 'phq', skippable: true, show: (a) => !a.quickStart && !a.phqSkipped },
   { id: 'impactSafety', show: () => true },
   { id: 'reachingOut', optional: true, show: () => true },
 ];
@@ -69,14 +67,16 @@ export function toRuleAnswers(a) {
     followUps,
     leavingCourse: a.leavingCourse === 'yes',
     deadline: a.deadline || 'no',
+    consequence: (a.deadline === 'week' || a.deadline === 'month') ? (a.consequence || 'none') : 'none',
     phq: phqComplete ? [0, 1, 2, 3].map((i) => Number(a[`phq${i}`])) : null,
     phqAnsweredCount: a.phqSkipped ? 0 : [0, 1, 2, 3].filter((i) => a[`phq${i}`] != null).length,
     impact: a.impact || 'Not much',
     practicalUrgency: a.practicalUrgency || 'yes',
     safety: a.safety || 'unknown',
     contactMethod: a.contactMethod || null,
+    contactDetail: (a.contactDetail || '').trim(),
     timing: a.timing || null,
     barriers,
-    extraNote: (a.extraNote || '').trim(),
+    extraNote: (a.extraNote || '').trim().slice(0, 400),
   };
 }

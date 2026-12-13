@@ -1,12 +1,13 @@
-// Unified Application Shell & Router (Distinct Privacy vs How-This-Works modals, Signed-in Header, Presenter Demo Bar)
+// Unified Application Shell & Router (Floating Presenter Demo FAB, Origin-Aware Urgent Sheet, Smooth Scroll)
 import { t, getLang, setLang } from './locales/index.js';
 import {
   DEMO_USERS,
   getSession,
   setSession,
 } from './core/identityService.js';
-import { deleteDraft } from './core/caseService.js';
-import { esc, logoSvg, showToast } from './ui/components.js';
+import { deleteDraft, resetDemoData } from './core/caseService.js';
+import { resetCapacity } from './core/capacityService.js';
+import { esc, logoSvg, showToast, translateTeamName } from './ui/components.js';
 import { renderLanding } from './screens/landing.js';
 import { renderGuide } from './screens/guide.js';
 import { renderLogin } from './screens/login.js';
@@ -22,7 +23,7 @@ const THEME_KEY = 'onedoor_theme_v1';
 
 let currentPath = '/';
 let currentState = {};
-let presenterBarCollapsed = false;
+let demoPopoverOpen = false;
 
 function getTheme() {
   try {
@@ -47,21 +48,32 @@ function parseHash() {
 }
 
 export function navigate(path, state = {}) {
+  const prevPath = currentPath;
   currentPath = path;
   currentState = state;
   if (window.location.hash !== `#${path}`) {
     window.location.hash = `#${path}`;
   }
   renderAll();
-  window.scrollTo(0, 0);
+  if (path !== prevPath) {
+    window.scrollTo(0, 0);
+  }
   const heading = document.querySelector('#app-main h1');
   heading?.focus();
 }
 
-function openUrgent() {
+function getUrgentBackLabel(origin) {
+  const path = origin || currentPath;
+  if (path === '/checkin') return t('urgent.backCheckin');
+  if (path === '/support') return t('urgent.backSupport');
+  return t('urgent.backLanding');
+}
+
+function openUrgent(origin) {
   const backdrop = document.getElementById('urgent-backdrop');
   backdrop.setAttribute('aria-hidden', 'false');
   renderUrgentSheet(backdrop, {
+    backLabel: getUrgentBackLabel(origin),
     onClose: () => {
       backdrop.setAttribute('aria-hidden', 'true');
     },
@@ -112,69 +124,88 @@ function onQuickExit() {
   navigate('/');
 }
 
-function renderSampleAndOfflineBars() {
-  const bar = document.getElementById('sample-bar');
-  const session = getSession();
-  const demoRoleKey = session.role === 'admin'
-    ? 'admin'
-    : session.role === 'lead'
-      ? 'lead'
-      : session.role === 'staff'
-        ? (session.team === 'Counselling' ? 'staff_counselling' : session.team === 'Academic Advising' ? 'staff_advising' : 'staff_finance')
-        : 'student';
+function renderPresenterDemoFab() {
+  const root = document.getElementById('presenter-demo-root');
+  if (root) {
+    const session = getSession();
+    const hasBottomNav = ['/case', '/support', '/you'].includes(currentPath);
+    const navOffsetCls = hasBottomNav ? ' with-bottom-nav' : '';
 
-  if (presenterBarCollapsed) {
-    bar.innerHTML = `
-      <div class="sample-bar-left">
-        <span class="pill pill-neutral">${esc(t('brand.samplePill'))}</span>
-        <span>${esc(t('brand.sampleBanner'))}</span>
-      </div>
-      <button type="button" class="btn-quiet" style="min-height:28px;font-size:12px;" id="toggle-presenter-bar">${esc(t('brand.showPresenterBar'))}</button>
+    const demoRoleKey = session.role === 'admin'
+      ? 'admin'
+      : session.role === 'lead'
+        ? 'lead'
+        : session.role === 'staff'
+          ? (session.team === 'Counselling' ? 'staff_counselling' : session.team === 'Academic Advising' ? 'staff_advising' : 'staff_finance')
+          : 'student';
+
+    root.innerHTML = `
+      ${demoPopoverOpen ? `
+        <div class="demo-popover${navOffsetCls}" id="demo-popover" role="dialog" aria-label="${esc(t('brand.demoPopoverTitle'))}">
+          <div class="row-between">
+            <strong style="font-size:15px;">${esc(t('brand.demoPopoverTitle'))}</strong>
+            <button type="button" class="btn-quiet" style="min-height:32px;padding:4px 8px;" id="demo-popover-close" aria-label="${esc(t('guide.closeBtn'))}">×</button>
+          </div>
+          <p class="caption">${esc(t('brand.sampleBanner'))}</p>
+          <div class="field">
+            <label for="demo-role-select">${esc(t('brand.demoRoleLabel'))}</label>
+            <select id="demo-role-select" class="demo-select">
+              <option value="student"${demoRoleKey === 'student' ? ' selected' : ''}>${esc(t('roles.student'))} (Aarav)</option>
+              <option value="staff_finance"${demoRoleKey === 'staff_finance' ? ' selected' : ''}>${esc(t('roles.staff'))} — ${esc(translateTeamName('Student Finance'))} (Asha)</option>
+              <option value="staff_counselling"${demoRoleKey === 'staff_counselling' ? ' selected' : ''}>${esc(t('roles.staff'))} — ${esc(translateTeamName('Counselling'))} (Dr Anita)</option>
+              <option value="staff_advising"${demoRoleKey === 'staff_advising' ? ' selected' : ''}>${esc(t('roles.staff'))} — ${esc(translateTeamName('Academic Advising'))}</option>
+              <option value="lead"${demoRoleKey === 'lead' ? ' selected' : ''}>${esc(t('roles.lead'))} (Kavita)</option>
+              <option value="admin"${demoRoleKey === 'admin' ? ' selected' : ''}>${esc(t('roles.admin'))}</option>
+            </select>
+          </div>
+          <button type="button" class="btn-secondary btn-full" style="min-height:42px;font-size:14.5px;" id="demo-reset-btn">${esc(t('brand.demoResetBtn'))}</button>
+        </div>
+      ` : ''}
+      <button type="button" class="demo-fab${navOffsetCls}" id="demo-fab-btn" aria-expanded="${demoPopoverOpen}" aria-controls="demo-popover">
+        <span aria-hidden="true">◆</span>
+        <span>${esc(t('brand.demoFab'))}</span>
+      </button>
     `;
-    bar.querySelector('#toggle-presenter-bar')?.addEventListener('click', () => {
-      presenterBarCollapsed = false;
-      renderSampleAndOfflineBars();
+
+    root.querySelector('#demo-fab-btn')?.addEventListener('click', () => {
+      demoPopoverOpen = !demoPopoverOpen;
+      renderPresenterDemoFab();
     });
-  } else {
-    bar.innerHTML = `
-      <div class="sample-bar-left">
-        <span class="pill pill-neutral">${esc(t('brand.samplePill'))}</span>
-        <span>${esc(t('brand.sampleBanner'))}</span>
-      </div>
-      <div class="demo-switcher">
-        <label for="demo-role-select">${esc(t('brand.demoRoleLabel'))}</label>
-        <select id="demo-role-select" class="demo-select">
-          <option value="student"${demoRoleKey === 'student' ? ' selected' : ''}>Student (Aarav)</option>
-          <option value="staff_finance"${demoRoleKey === 'staff_finance' ? ' selected' : ''}>Staff — Finance (Asha)</option>
-          <option value="staff_counselling"${demoRoleKey === 'staff_counselling' ? ' selected' : ''}>Staff — Counselling (Dr Anita)</option>
-          <option value="staff_advising"${demoRoleKey === 'staff_advising' ? ' selected' : ''}>Staff — Academic Advising</option>
-          <option value="lead"${demoRoleKey === 'lead' ? ' selected' : ''}>Team Lead (Kavita)</option>
-          <option value="admin"${demoRoleKey === 'admin' ? ' selected' : ''}>System Admin</option>
-        </select>
-        <button type="button" class="btn-quiet" style="min-height:28px;font-size:12px;padding:2px 8px;" id="toggle-presenter-bar">${esc(t('brand.hidePresenterBar'))}</button>
-      </div>
-    `;
 
-    bar.querySelector('#demo-role-select')?.addEventListener('change', (e) => {
+    root.querySelector('#demo-popover-close')?.addEventListener('click', () => {
+      demoPopoverOpen = false;
+      renderPresenterDemoFab();
+    });
+
+    root.querySelector('#demo-role-select')?.addEventListener('change', (e) => {
       const key = e.target.value;
       const picked = DEMO_USERS[key];
       if (!picked) return;
+      demoPopoverOpen = false;
       setSession({ ...picked });
       if (picked.role === 'student') navigate('/');
       else if (picked.role === 'admin') navigate('/staff/settings');
       else navigate('/staff/queue');
     });
-    bar.querySelector('#toggle-presenter-bar')?.addEventListener('click', () => {
-      presenterBarCollapsed = true;
-      renderSampleAndOfflineBars();
+
+    root.querySelector('#demo-reset-btn')?.addEventListener('click', () => {
+      resetDemoData();
+      resetCapacity();
+      deleteDraft();
+      setSession({ ...DEMO_USERS.student });
+      demoPopoverOpen = false;
+      showToast(t('brand.demoResetBtn'));
+      navigate('/');
     });
   }
 
   const offlineSlot = document.getElementById('offline-slot');
-  if (!navigator.onLine) {
-    offlineSlot.innerHTML = `<div class="banner warning" style="border-radius:0;border-left:0;border-right:0;"><span>${esc(t('brand.offlineBanner'))}</span></div>`;
-  } else {
-    offlineSlot.innerHTML = '';
+  if (offlineSlot) {
+    if (!navigator.onLine) {
+      offlineSlot.innerHTML = `<div class="banner warning" style="border-radius:0;border-left:0;border-right:0;"><span>${esc(t('brand.offlineBanner'))}</span></div>`;
+    } else {
+      offlineSlot.innerHTML = '';
+    }
   }
 }
 
@@ -185,7 +216,7 @@ function renderTopbar() {
   const isStaffRoute = currentPath.startsWith('/staff');
 
   const studentAccountControl = session.verified && session.role === 'student'
-    ? `<button type="button" class="btn-signin-quiet" id="top-account-btn" style="color:var(--accent);font-weight:600;">${esc(t('nav.signedInStudent'))}</button>`
+    ? `<button type="button" class="btn-signin-quiet" id="top-account-btn" style="color:var(--accent);font-weight:600;">${esc(session.name || t('nav.signedInStudent'))}</button>`
     : `<button type="button" class="btn-signin-quiet" id="top-signin-btn">${esc(t('nav.signIn'))}</button>`;
 
   topbar.innerHTML = `
@@ -193,7 +224,7 @@ function renderTopbar() {
       <a href="#/" class="brand" id="top-brand-link">
         ${logoSvg()}
         <span>${esc(t('brand.name'))}</span>
-        <span class="brand-sub">${isStaffRoute ? `· ${esc(session.team || 'Staff')}` : `· ${esc(t('brand.subtitle'))}`}</span>
+        <span class="brand-sub">${isStaffRoute ? `· ${esc(translateTeamName(session.team || '') || t('roles.staff'))}` : `· ${esc(t('brand.subtitle'))}`}</span>
       </a>
 
       <div class="top-controls">
@@ -206,8 +237,8 @@ function renderTopbar() {
           ${studentAccountControl}
           <button type="button" class="btn-urgent-top" id="top-urgent-btn">${esc(t('nav.needHelpNow'))}</button>
         ` : `
-          <button type="button" class="btn-signin-quiet" id="top-student-home">Student view</button>
-          <button type="button" class="btn-signin-quiet" id="top-signin-btn">Switch account</button>
+          <button type="button" class="btn-signin-quiet" id="top-student-home">${esc(t('roles.student'))}</button>
+          <button type="button" class="btn-signin-quiet" id="top-signin-btn">${esc(t('nav.signIn'))}</button>
         `}
       </div>
     </div>
@@ -229,7 +260,7 @@ function renderTopbar() {
   topbar.querySelector('#top-account-btn')?.addEventListener('click', () => {
     navigate('/case');
   });
-  topbar.querySelector('#top-urgent-btn')?.addEventListener('click', openUrgent);
+  topbar.querySelector('#top-urgent-btn')?.addEventListener('click', () => openUrgent(currentPath));
   topbar.querySelector('#top-student-home')?.addEventListener('click', () => {
     setSession({ ...DEMO_USERS.student });
     navigate('/');
@@ -241,7 +272,7 @@ function renderMain() {
   const ctx = {
     navigate,
     routeState: currentState,
-    openUrgent,
+    openUrgent: (origin) => openUrgent(typeof origin === 'string' ? origin : currentPath),
     openHowModal,
     openPrivacyModal,
     onQuickExit,
@@ -271,7 +302,7 @@ function renderMain() {
 
 function renderAll() {
   try {
-    renderSampleAndOfflineBars();
+    renderPresenterDemoFab();
     renderTopbar();
     renderMain();
     window.__oneDoorMounted = true;
@@ -297,8 +328,8 @@ window.addEventListener('hashchange', () => {
   }
 });
 
-window.addEventListener('online', renderSampleAndOfflineBars);
-window.addEventListener('offline', renderSampleAndOfflineBars);
+window.addEventListener('online', renderPresenterDemoFab);
+window.addEventListener('offline', renderPresenterDemoFab);
 
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('./sw.js').catch(() => null);

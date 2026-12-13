@@ -1,4 +1,4 @@
-// Post-approval Student Workspace: Case, Support (with search & contacts), You
+// Post-approval Student Workspace (Desktop left sidebar + mobile bottom nav, No-Silence Clock ring, searchable 12-team Support, grouped You)
 import { t, getLang, setLang } from '../locales/index.js';
 import { SERVICE_DIRECTORY, SERVICE_DIRECTORY_OWNER } from '../config/rules.config.js';
 import {
@@ -15,7 +15,10 @@ import {
   esc,
   doorSvg,
   statusPill,
-  iconClock,
+  teamBadge,
+  translateTeamName,
+  noSilenceClockRing,
+  lineIcon,
   iconCheck,
   iconAlert,
   showToast,
@@ -47,7 +50,7 @@ export function renderStudentWorkspace(container, {
     if (activeTab === 'case') {
       if (!activeCase) {
         tabBody = `
-          <div class="card stack-16" style="text-align:center;padding:36px 24px;justify-items:center;">
+          <div class="card card-enter stack-16" style="text-align:center;padding:36px 24px;justify-items:center;">
             ${doorSvg(false)}
             <h1 class="student-heading" style="font-size:26px;line-height:34px;" tabindex="-1">${esc(t('tracker.emptyTitle'))}</h1>
             <p class="small muted" style="max-width:40ch;">${esc(t('tracker.emptyBody'))}</p>
@@ -63,6 +66,7 @@ export function renderStudentWorkspace(container, {
         const ageHours = (Date.now() - activeCase.createdAt) / 3600e3;
         const isSimulatedDay2 = ageHours < 48;
         const targetActuallyPassed = Date.now() > activeCase.targetAt;
+        const whenStr = new Date(activeCase.targetAt).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' });
 
         let escalationBannerHtml = '';
         if (activeCase.escalated && activeCase.status !== 'Closed') {
@@ -73,15 +77,23 @@ export function renderStudentWorkspace(container, {
             bannerText = t('tracker.escalatedDay2Banner');
           }
           escalationBannerHtml = `
-            <div class="banner warning">
+            <div class="banner amber">
               ${iconAlert()}
               <span>${esc(bannerText)}</span>
             </div>
           `;
         }
 
+        const headline = activeCase.teams.length > 1
+          ? t('tracker.teamsHeadline', { count: activeCase.teams.length, person: activeCase.coordinator })
+          : t('tracker.singleTeamHeadline', { person: activeCase.coordinator, team: translateTeamName(activeCase.teams[0] || '') });
+
+        const clockText = (activeCase.status === 'Closed' || activeCase.status === 'Resolved')
+          ? t('tracker.clockDone', { status: t(`tracker.stages.${activeCase.status}`) || activeCase.status })
+          : t('tracker.clockActive', { person: activeCase.coordinator, when: whenStr });
+
         tabBody = `
-          <div class="stack-24">
+          <div class="stack-24 card-enter">
             ${myCases.length > 1 ? `
               <div class="row-wrap">
                 ${myCases.map((c) => `
@@ -92,14 +104,17 @@ export function renderStudentWorkspace(container, {
               </div>
             ` : ''}
 
+            <!-- Coordinator & Multi-Team Card -->
             <div class="card-raised stack-12">
               <div class="row-between">
                 <span class="mono" style="font-weight:600;font-size:15px;">${esc(activeCase.id)}</span>
                 ${statusPill(activeCase.status, t(`tracker.stages.${activeCase.status}`))}
               </div>
-              <h1 class="student-heading" style="font-size:24px;line-height:32px;" tabindex="-1">
-                ${esc(activeCase.coordinator)} · ${esc(activeCase.teams.join(' & '))}
-              </h1>
+              <h1 class="student-heading" style="font-size:26px;line-height:34px;" tabindex="-1">${esc(headline)}</h1>
+              <div class="row-wrap">
+                ${activeCase.teams.map((tm) => teamBadge(tm)).join('')}
+              </div>
+
               <div class="card-subtle" style="padding:12px 14px;">
                 <div class="row-between">
                   <span class="small muted">${esc(t('tracker.nextDate'))}</span>
@@ -112,12 +127,28 @@ export function renderStudentWorkspace(container, {
                 <div class="stack-8">
                   ${activeCase.subTasks.map((st) => `
                     <div class="row-between small" style="padding:6px 0;border-top:1px solid var(--border);">
-                      <span><strong>${esc(st.team)}</strong> · ${esc(st.owner)}</span>
+                      <span><strong>${esc(translateTeamName(st.team))}</strong> · ${esc(st.owner)}</span>
                       ${statusPill(st.status, t(`tracker.stages.${st.status}`))}
                     </div>
                   `).join('')}
                 </div>
               ` : ''}
+            </div>
+
+            <!-- No-Silence Clock Promise Card (Differentiating Visual #1) -->
+            <div class="card row-between" style="flex-wrap:nowrap;">
+              <div style="display:flex;align-items:center;gap:14px;">
+                ${noSilenceClockRing({
+                  createdAt: activeCase.createdAt,
+                  targetAt: activeCase.targetAt,
+                  status: activeCase.status,
+                  escalated: activeCase.escalated,
+                })}
+                <div class="stack-8" style="gap:2px;">
+                  <strong style="font-size:16px;">${esc(t('tracker.clockTitle'))}</strong>
+                  <span class="small muted">${esc(clockText)}</span>
+                </div>
+              </div>
             </div>
 
             ${escalationBannerHtml}
@@ -151,9 +182,9 @@ export function renderStudentWorkspace(container, {
                 ${isSimulatedDay2 ? `<span class="pill pill-neutral" style="width:fit-content;">${esc(t('tracker.day2SimPill'))}</span>` : ''}
                 <strong class="small">${esc(t('tracker.day2Title'))}</strong>
                 <div class="row-wrap">
-                  <button type="button" class="btn-secondary" style="min-height:44px;padding:6px 14px;font-size:14px;" id="day2-yes">${esc(t('tracker.day2Yes'))}</button>
-                  <button type="button" class="btn-secondary" style="min-height:44px;padding:6px 14px;font-size:14px;" id="day2-no">${esc(t('tracker.day2No'))}</button>
-                  <button type="button" class="btn-text" style="min-height:44px;font-size:14px;" id="day2-nothelped">${esc(t('tracker.day2NotHelped'))}</button>
+                  <button type="button" class="btn-secondary" style="min-height:44px;padding:6px 14px;font-size:14.5px;" id="day2-yes">${esc(t('tracker.day2Yes'))}</button>
+                  <button type="button" class="btn-secondary" style="min-height:44px;padding:6px 14px;font-size:14.5px;" id="day2-no">${esc(t('tracker.day2No'))}</button>
+                  <button type="button" class="btn-text" style="min-height:44px;font-size:14.5px;" id="day2-nothelped">${esc(t('tracker.day2NotHelped'))}</button>
                 </div>
               </div>
             ` : ''}
@@ -162,8 +193,8 @@ export function renderStudentWorkspace(container, {
               <div class="card stack-12">
                 <strong class="small">${esc(t('tracker.day2OutcomeTitle'))}</strong>
                 <div class="row-wrap">
-                  <button type="button" class="btn-secondary" style="min-height:44px;padding:6px 14px;font-size:14px;" id="day2-outcome-yes">${esc(t('tracker.day2OutcomeYes'))}</button>
-                  <button type="button" class="btn-text" style="min-height:44px;font-size:14px;" id="day2-outcome-no">${esc(t('tracker.day2OutcomeNo'))}</button>
+                  <button type="button" class="btn-secondary" style="min-height:44px;padding:6px 14px;font-size:14.5px;" id="day2-outcome-yes">${esc(t('tracker.day2OutcomeYes'))}</button>
+                  <button type="button" class="btn-text" style="min-height:44px;font-size:14.5px;" id="day2-outcome-no">${esc(t('tracker.day2OutcomeNo'))}</button>
                 </div>
               </div>
             ` : ''}
@@ -193,7 +224,7 @@ export function renderStudentWorkspace(container, {
             <div class="card stack-12">
               <div class="row-between">
                 <strong class="small">${esc(t('tracker.messagesTitle'))}</strong>
-                <button type="button" class="btn-quiet" style="min-height:36px;font-size:12px;" id="msg-report-btn">${esc(t('tracker.reportBlock'))}</button>
+                <button type="button" class="btn-quiet" style="min-height:36px;font-size:13px;" id="msg-report-btn">${esc(t('tracker.reportBlock'))}</button>
               </div>
               <div class="msg-list">
                 ${activeCase.messages.length === 0 ? `<p class="small muted">${esc(t('tracker.noMessages'))}</p>` : activeCase.messages.map((m) => `
@@ -226,16 +257,18 @@ export function renderStudentWorkspace(container, {
       const filteredDir = q
         ? SERVICE_DIRECTORY.filter((d) =>
             d.name.toLowerCase().includes(q) ||
+            translateTeamName(d.name).toLowerCase().includes(q) ||
             d.handles.toLowerCase().includes(q) ||
             d.contact.toLowerCase().includes(q) ||
+            (d.location || '').toLowerCase().includes(q) ||
             d.lead.toLowerCase().includes(q)
           )
         : SERVICE_DIRECTORY;
 
       tabBody = `
-        <div class="stack-24">
+        <div class="stack-24 card-enter">
           <div>
-            <h1 class="student-heading" style="font-size:28px;line-height:36px;" tabindex="-1">${esc(t('support.title'))}</h1>
+            <h1 class="student-heading" tabindex="-1">${esc(t('support.title'))}</h1>
             <p class="small muted">${esc(t('support.subtitle'))}</p>
           </div>
 
@@ -267,11 +300,12 @@ export function renderStudentWorkspace(container, {
               ${filteredDir.length === 0 ? `<p class="small muted">${esc(t('support.directoryEmpty'))}</p>` : filteredDir.map((d) => `
                 <div class="card" style="padding:14px 16px;">
                   <div class="row-between">
-                    <strong class="small">${esc(d.name)}</strong>
+                    ${teamBadge(d.name)}
                     <span class="caption">${esc(d.hours)}</span>
                   </div>
-                  <p class="caption" style="margin-top:4px;">${esc(d.handles)}</p>
+                  <p class="small" style="margin-top:6px;">${esc(d.handles)}</p>
                   <p class="caption" style="margin-top:4px;"><strong>${esc(t('support.directoryLeadLabel'))}</strong> ${esc(d.lead)} · <strong>${esc(t('support.directoryContactLabel'))}</strong> ${esc(d.contact)}</p>
+                  <p class="caption" style="margin-top:2px;"><strong>${esc(t('support.directoryLocationLabel'))}</strong> ${esc(d.location || 'Student Services Hub')}</p>
                 </div>
               `).join('')}
             </div>
@@ -282,35 +316,51 @@ export function renderStudentWorkspace(container, {
       const lang = getLang();
       const theme = getTheme();
       tabBody = `
-        <div class="stack-24">
-          <h1 class="student-heading" style="font-size:28px;line-height:36px;" tabindex="-1">${esc(t('you.title'))}</h1>
+        <div class="stack-24 card-enter">
+          <h1 class="student-heading" tabindex="-1">${esc(t('you.title'))}</h1>
 
-          <div class="card stack-12">
-            <strong class="small">${esc(t('you.languageLabel'))}</strong>
-            <div class="segmented-row">
-              <button type="button" class="choice-chip seg-rect${lang === 'en' ? ' selected' : ''}" style="justify-content:center;" data-you-lang="en">EN</button>
-              <button type="button" class="choice-chip seg-rect${lang === 'hi' ? ' selected' : ''}" style="justify-content:center;" data-you-lang="hi">हिन्दी</button>
-              <button type="button" class="choice-chip seg-rect${lang === 'hinglish' ? ' selected' : ''}" style="justify-content:center;" data-you-lang="hinglish">Hinglish</button>
+          <!-- Group 1: Profile -->
+          <div class="card stack-8">
+            <strong class="eyebrow">${esc(t('you.profileGroup'))}</strong>
+            <p class="small">
+              ${session.verified
+                ? `<strong>${esc(t('you.profileName'))}</strong> ${esc(session.name)}`
+                : esc(t('you.profileGuest'))}
+            </p>
+          </div>
+
+          <!-- Group 2: Language & Appearance -->
+          <div class="card stack-16">
+            <strong class="eyebrow">${esc(t('you.languageGroup'))}</strong>
+            <div class="stack-8">
+              <strong class="small">${esc(t('you.languageLabel'))}</strong>
+              <div class="segmented-row">
+                <button type="button" class="choice-chip seg-rect${lang === 'en' ? ' selected' : ''}" style="justify-content:center;" data-you-lang="en">EN</button>
+                <button type="button" class="choice-chip seg-rect${lang === 'hi' ? ' selected' : ''}" style="justify-content:center;" data-you-lang="hi">हिन्दी</button>
+                <button type="button" class="choice-chip seg-rect${lang === 'hinglish' ? ' selected' : ''}" style="justify-content:center;" data-you-lang="hinglish">Hinglish</button>
+              </div>
+            </div>
+
+            <div class="stack-8">
+              <strong class="small">${esc(t('you.themeLabel'))}</strong>
+              <div class="segmented-row">
+                <button type="button" class="choice-chip seg-rect${theme === 'light' ? ' selected' : ''}" style="justify-content:center;" data-theme="light">${esc(t('you.themeLight'))}</button>
+                <button type="button" class="choice-chip seg-rect${theme === 'dark' ? ' selected' : ''}" style="justify-content:center;" data-theme="dark">${esc(t('you.themeDark'))}</button>
+                <button type="button" class="choice-chip seg-rect${theme === 'system' ? ' selected' : ''}" style="justify-content:center;" data-theme="system">${esc(t('you.themeSystem'))}</button>
+              </div>
             </div>
           </div>
 
+          <!-- Group 3: Safety -->
           <div class="card stack-12">
-            <strong class="small">${esc(t('you.themeLabel'))}</strong>
-            <div class="segmented-row">
-              <button type="button" class="choice-chip seg-rect${theme === 'light' ? ' selected' : ''}" style="justify-content:center;" data-theme="light">${esc(t('you.themeLight'))}</button>
-              <button type="button" class="choice-chip seg-rect${theme === 'dark' ? ' selected' : ''}" style="justify-content:center;" data-theme="dark">${esc(t('you.themeDark'))}</button>
-              <button type="button" class="choice-chip seg-rect${theme === 'system' ? ' selected' : ''}" style="justify-content:center;" data-theme="system">${esc(t('you.themeSystem'))}</button>
-            </div>
-          </div>
-
-          <div class="card stack-12">
-            <strong class="small">${esc(t('you.sharedPhoneTitle'))}</strong>
+            <strong class="eyebrow">${esc(t('you.sharedPhoneTitle'))}</strong>
             <p class="small muted">${esc(t('you.sharedPhoneBody'))}</p>
             <button type="button" class="btn-secondary" id="you-quick-exit">${esc(t('you.quickExitBtn'))}</button>
           </div>
 
+          <!-- Group 4: Privacy & Consent -->
           <div class="card stack-12">
-            <strong class="small">${esc(t('you.consentTitle'))}</strong>
+            <strong class="eyebrow">${esc(t('you.consentTitle'))}</strong>
             <p class="small muted">${esc(t('you.consentBody'))}</p>
             <div class="row-wrap">
               <button type="button" class="btn-secondary" id="you-delete-drafts">${esc(t('you.deleteAllBtn'))}</button>
@@ -321,19 +371,31 @@ export function renderStudentWorkspace(container, {
       `;
     }
 
+    const navItems = [
+      { path: '/case', key: 'case', icon: 'folder', label: t('nav.tabCase') },
+      { path: '/support', key: 'support', icon: 'lifebuoy', label: t('nav.tabSupport') },
+      { path: '/you', key: 'you', icon: 'user', label: t('nav.tabYou') },
+    ];
+
     container.innerHTML = `
-      <div class="student-app-shell screen-enter">${tabBody}</div>
+      <div class="student-layout">
+        <aside class="student-sidebar" aria-label="Student navigation">
+          ${navItems.map((item) => `
+            <button type="button" class="side-nav-btn" data-nav-tab="${item.path}" aria-current="${activeTab === item.key ? 'page' : 'false'}">
+              <span class="side-nav-btn-left">${lineIcon(item.icon, 18)}<span>${esc(item.label)}</span></span>
+            </button>
+          `).join('')}
+        </aside>
+        <div class="student-app-shell">${tabBody}</div>
+      </div>
+
       <nav class="bottom-nav" aria-label="Student navigation">
         <div class="bottom-nav-inner">
-          <button type="button" class="tab-btn" data-nav-tab="/case" aria-current="${activeTab === 'case' ? 'page' : 'false'}">
-            ${iconClock()}<span>${esc(t('nav.tabCase'))}</span>
-          </button>
-          <button type="button" class="tab-btn" data-nav-tab="/support" aria-current="${activeTab === 'support' ? 'page' : 'false'}">
-            ${iconAlert()}<span>${esc(t('nav.tabSupport'))}</span>
-          </button>
-          <button type="button" class="tab-btn" data-nav-tab="/you" aria-current="${activeTab === 'you' ? 'page' : 'false'}">
-            ${iconCheck()}<span>${esc(t('nav.tabYou'))}</span>
-          </button>
+          ${navItems.map((item) => `
+            <button type="button" class="tab-btn" data-nav-tab="${item.path}" aria-current="${activeTab === item.key ? 'page' : 'false'}">
+              ${lineIcon(item.icon, 19)}<span>${esc(item.label)}</span>
+            </button>
+          `).join('')}
         </div>
       </nav>
     `;
@@ -405,7 +467,7 @@ export function renderStudentWorkspace(container, {
       });
     }
 
-    container.querySelector('#sup-urgent-btn')?.addEventListener('click', openUrgent);
+    container.querySelector('#sup-urgent-btn')?.addEventListener('click', () => openUrgent('/support'));
     container.querySelector('#sup-dir-search')?.addEventListener('input', (e) => {
       dirSearch = e.target.value;
       const pos = e.target.selectionStart ?? dirSearch.length;
