@@ -17,7 +17,6 @@ const bumpPriority = (current, maxCap = '2-High') => {
   return PRIORITIES[nextIdx];
 };
 
-// PHQ-4 total (0-12). null = skipped. Staff see only concernLevel, never raw items.
 export function phqLevel(items) {
   if (items == null) return 'skipped';
   if (!Array.isArray(items) || items.length !== 4 || !items.every((n) => Number.isInteger(n) && n >= 0 && n <= 3)) {
@@ -30,13 +29,9 @@ export function phqLevel(items) {
   return 'severe';
 }
 
-// Evaluate plain routing rules.
-// Input shape from toRuleAnswers().
-// Returns { ruleId, ruleVersion, services[], priority, concernLevel, leavingFlag, primaryCategory }
 export function evaluateRules(a, ruleVersion = APP_META.ruleMatrixVersion) {
   const safety = a.safety || 'unknown';
 
-  // Rule 1: Safety "No", "Not sure", or skipped ("unknown") -> never assumed safe -> 1-Critical
   if (safety !== 'Yes') {
     return {
       ruleId: 'R1-SAFETY',
@@ -49,25 +44,24 @@ export function evaluateRules(a, ruleVersion = APP_META.ruleMatrixVersion) {
     };
   }
 
-  // Rule 2: Practical urgency tonight ("Do you have a safe place to stay and food tonight?" = No)
   if (a.practicalUrgency === 'no') {
     const pickedPractical = (a.needs || [])
       .filter((n) => n !== 'Not sure')
       .map((n) => PRACTICAL_TEAM_MAP[n])
       .filter(Boolean);
     const services = [...new Set(['Housing Office', 'Student Finance', ...pickedPractical])];
+    const leavingFlag = Boolean(a.leavingCourse) || Object.values(a.followUps || {}).some((f) => f.leaving === true);
     return {
       ruleId: 'R2-PRACTICAL-TONIGHT',
       ruleVersion,
       services,
       priority: '2-High',
       concernLevel: 'Practical urgency',
-      leavingFlag: Object.values(a.followUps || {}).some((f) => f.leaving === true),
+      leavingFlag,
       primaryCategory: (a.needs && a.needs[0]) || 'Housing',
     };
   }
 
-  // Rule 3: Quick start ("I just need to talk to someone")
   if (a.quickStart) {
     return {
       ruleId: 'R3-QUICK-TALK',
@@ -76,7 +70,7 @@ export function evaluateRules(a, ruleVersion = APP_META.ruleMatrixVersion) {
       priority: '3-Moderate',
       concernLevel: 'Moderate concern',
       leavingFlag: false,
-      primaryCategory: 'Loneliness',
+      primaryCategory: 'Wellbeing',
     };
   }
 
@@ -119,7 +113,7 @@ export function evaluateRules(a, ruleVersion = APP_META.ruleMatrixVersion) {
     services.push(CORE_TEAMS.adviser);
   }
 
-  const leavingFlag = followUps.some((f) => f.leaving === true);
+  const leavingFlag = Boolean(a.leavingCourse) || followUps.some((f) => f.leaving === true);
   if (leavingFlag) {
     services.push(CORE_TEAMS.adviser);
     priority = raisePriority(priority, '3-Moderate');
@@ -146,7 +140,6 @@ export function getTargetHours(priority, customTargets = TARGET_HOURS) {
   return customTargets[priority] ?? 48;
 }
 
-// Returns 'ok', 'amber' (at >=75% of target), or 'red' (target missed)
 export function clockState(createdAt, priority, now = Date.now(), customTargets = TARGET_HOURS) {
   if (priority === '1-Critical') return 'red';
   const hrs = getTargetHours(priority, customTargets);
@@ -166,21 +159,19 @@ export function timeRemainingText(targetAt, now = Date.now()) {
   return `${absHrs.toFixed(1)}h left`;
 }
 
-// Capacity & fallback ladder (Workflow §4 & Blueprint §4.2)
 export function pickSlotOptions(serviceName, priority, capacityMap) {
   const cap = capacityMap[serviceName];
   if (!cap) {
-    return [{ kind: 'slot', team: serviceName, inDays: 2, time: '10:00' }];
+    return [{ kind: 'slot', team: serviceName, inDays: 2, time: '10:00', interimAction: '' }];
   }
   if (cap.state !== 'Full') {
-    return [{ kind: 'slot', team: serviceName, inDays: cap.nextSlotInDays, time: cap.time }];
+    return [{ kind: 'slot', team: serviceName, inDays: cap.nextSlotInDays, time: cap.time, interimAction: cap.interimAction || '' }];
   }
   if (priority === '2-High' && cap.heldForHigh > 0) {
-    return [{ kind: 'slot', team: serviceName, inDays: cap.heldSlotInDays ?? 0, time: cap.time, heldSlot: true }];
+    return [{ kind: 'slot', team: serviceName, inDays: cap.heldSlotInDays ?? 0, time: cap.time, heldSlot: true, interimAction: cap.interimAction || '' }];
   }
 
-  // Service is Full -> honest earliest date + real fallbacks (never fake "same day")
-  const options = [{ kind: 'slot', team: serviceName, inDays: cap.nextSlotInDays, time: cap.time }];
+  const options = [{ kind: 'slot', team: serviceName, inDays: cap.nextSlotInDays, time: cap.time, interimAction: cap.interimAction || '' }];
   if (cap.equivalent && capacityMap[cap.equivalent] && capacityMap[cap.equivalent].state !== 'Full') {
     const eq = capacityMap[cap.equivalent];
     options.push({ kind: 'equivalent', team: cap.equivalent, inDays: eq.nextSlotInDays, time: eq.time });
@@ -188,6 +179,53 @@ export function pickSlotOptions(serviceName, priority, capacityMap) {
   options.push({ kind: 'self-help', team: 'Guided self-help or drop-in' });
   options.push({ kind: 'helpline', team: 'Tele-support helpline' });
   return options;
+}
+
+// Plain-language explanation of WHY each team was matched (Point 8)
+export function explainMatchReason(serviceName, a) {
+  const needs = a.needs || [];
+  const f = a.followUps || {};
+  if (serviceName === 'Duty Crisis Team') {
+    return 'Matched immediately because you indicated you may not feel safe right now.';
+  }
+  if (serviceName === 'Student Finance') {
+    const parts = [];
+    if (needs.includes('Money')) parts.push(`money stress (${(f.Money?.stress || 'reported').toLowerCase()})`);
+    if (f.Money?.missedBill) parts.push('a missed rent or bill');
+    if (a.practicalUrgency === 'no') parts.push('urgent food or shelter tonight');
+    if (a.deadline === 'week') parts.push('a deadline within a week');
+    return parts.length
+      ? `Because you told us about ${parts.join(', ')}.`
+      : 'Matched for financial support and fee or bill options.';
+  }
+  if (serviceName === 'Housing Office') {
+    return a.practicalUrgency === 'no'
+      ? 'Because you need a safe place to stay and food tonight.'
+      : 'Because you selected housing support.';
+  }
+  if (serviceName === 'Academic Advising') {
+    return a.deadline === 'week'
+      ? 'Because you asked about studies and have a deadline within a week.'
+      : 'Because you asked for support with your studies.';
+  }
+  if (serviceName === 'Campus Health Centre') {
+    return 'Because you asked for support with your physical health.';
+  }
+  if (serviceName === 'Counselling') {
+    return 'Because your feelings check showed high distress over the past two weeks.';
+  }
+  if (serviceName === 'Wellbeing Advisers') {
+    if (a.quickStart) return 'Because you asked to talk to someone directly.';
+    const reasons = [];
+    if (needs.includes('Loneliness')) reasons.push('feeling lonely');
+    if (a.leavingCourse) reasons.push('thinking about leaving your course');
+    if (a.impact === 'Most days' || a.impact === 'Every day') reasons.push('how much this affects your days');
+    if (f.Money?.missedBill || Object.values(f).some((x) => x.stress === 'Very')) reasons.push('high day-to-day stress');
+    return reasons.length
+      ? `Because you shared ${reasons.join(' and ')}.`
+      : 'Matched for supportive one-to-one guidance and coordination.';
+  }
+  return 'Matched based on your check-in answers.';
 }
 
 export function buildProvisionalPlan(answers, capacityMap, excludedTeams = []) {
@@ -206,6 +244,7 @@ export function buildProvisionalPlan(answers, capacityMap, excludedTeams = []) {
       service,
       lead: dir ? dir.lead : 'Student Services Lead',
       person: dir ? dir.staff[0] : 'Support Adviser',
+      reason: explainMatchReason(service, answers),
       full: options.length > 1,
       options,
     };
@@ -214,10 +253,10 @@ export function buildProvisionalPlan(answers, capacityMap, excludedTeams = []) {
     ...routed,
     cards,
     coordinator: cards[0]?.person || 'Riya Menon',
+    coordinatorTeam: cards[0]?.service || 'Wellbeing Advisers',
   };
 }
 
-// 3 plain summary lines generated strictly from written templates (zero AI)
 const NEED_PHRASE = {
   Money: 'money',
   Housing: 'housing',
@@ -238,23 +277,46 @@ const BARRIER_PHRASE = {
   control: 'Please ask me before taking any step.',
 };
 
+// Reflects ALL important facts the student gave (Point 4)
 export function buildTemplateSummary(a) {
   const needs = (a.needs || []).filter((n) => NEED_PHRASE[n]).map((n) => NEED_PHRASE[n]);
-  const leaving = Object.values(a.followUps || {}).some((f) => f.leaving === true);
+  const followUps = a.followUps || {};
+  const stressDetails = Object.entries(followUps)
+    .map(([k, v]) => (v.stress ? `${NEED_PHRASE[k] || k}: ${v.stress.toLowerCase()} stress` : null))
+    .filter(Boolean);
+
   let line1 = a.quickStart
-    ? 'I would like to talk to someone.'
+    ? 'I asked to talk directly with someone.'
     : needs.length > 0
       ? `I would like help with ${needs.length === 1 ? needs[0] : `${needs.slice(0, -1).join(', ')} and ${needs[needs.length - 1]}`}.`
       : 'I am not sure what I need yet.';
-  if (a.practicalUrgency === 'no') {
-    line1 += ' I do not have a safe place to stay and food tonight.';
-  }
+
+  if (stressDetails.length > 0) line1 += ` (${stressDetails.join('; ')}).`;
+  if (followUps.Money?.missedBill) line1 += ' I recently missed a rent or bill payment.';
   if (a.deadline === 'week') line1 += ' I have a deadline within a week.';
   else if (a.deadline === 'month') line1 += ' I have a deadline within a month.';
-  if (leaving) line1 += ' I have seriously thought about leaving my course.';
+  if (a.leavingCourse) line1 += ' I have seriously thought about leaving my course.';
 
-  const line2 = a.quickStart ? 'I asked for a quick connection to a person.' : (IMPACT_PHRASE[a.impact] || '');
-  const line3 = (a.barriers || []).map((b) => BARRIER_PHRASE[b]).filter(Boolean).join(' ')
-    || `Preferred contact: ${a.contactMethod || 'text'}.`;
+  const phqText = a.phq != null
+    ? 'I completed the 2-week feelings check (staff see concern level only, never raw item answers).'
+    : a.phqAnsweredCount > 0
+      ? 'I answered part of the feelings check and skipped the rest.'
+      : 'I skipped the feelings check.';
+  const tonightText = a.practicalUrgency === 'no'
+    ? 'I do not have a safe place to stay and food tonight.'
+    : 'I confirmed I have a safe place to stay and food tonight.';
+  const safetyText = a.safety === 'Yes'
+    ? 'I confirmed I feel safe right now.'
+    : `Safety check response: ${a.safety || 'unknown'}.`;
+
+  const line2 = `${a.quickStart ? '' : `${IMPACT_PHRASE[a.impact] || ''} `}${tonightText} ${safetyText} ${a.quickStart ? '' : phqText}`.trim();
+
+  const barriersStr = (a.barriers || []).map((b) => BARRIER_PHRASE[b]).filter(Boolean).join(' ');
+  const contactStr = a.contactMethod
+    ? `Preferred contact: ${a.contactMethod}${a.timing ? ` (${a.timing})` : ''}.`
+    : 'No specific contact method selected.';
+  const extraStr = a.extraNote ? `In my words: "${a.extraNote}"` : '';
+  const line3 = [barriersStr, contactStr, extraStr].filter(Boolean).join(' ');
+
   return [line1, line2, line3];
 }

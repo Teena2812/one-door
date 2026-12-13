@@ -1,4 +1,4 @@
-// Focus-mode Student Check-in (S1 Needs -> S2 Follow-ups & Deadline -> S3 PHQ-4 -> S4 Impact, Practical Urgency & Safety -> S5 Reaching out)
+// Focus-mode Student Check-in (Consistent Continue advancement, "Step X of Y", leaving asked once, no preselected contact)
 import { t } from '../locales/index.js';
 import {
   NEED_KEYS,
@@ -10,20 +10,13 @@ import {
   isStepComplete,
 } from '../core/checkinConfig.js';
 import { saveDraft, loadDraft, deleteDraft } from '../core/caseService.js';
-import { esc, iconCheck, showToast } from '../ui/components.js';
+import { esc, iconCheck, iconAlert, showToast } from '../ui/components.js';
 
 export function renderCheckin(container, { navigate, routeState = {}, openUrgent, onQuickExit }) {
-  let draftState = loadDraft();
+  const draftState = loadDraft();
   let answers = {};
   let stepIdx = 0;
-  let autoAdvanceTimer = null;
-
-  function clearAutoAdvance() {
-    if (autoAdvanceTimer) {
-      clearTimeout(autoAdvanceTimer);
-      autoAdvanceTimer = null;
-    }
-  }
+  let validationError = '';
 
   if (routeState.fresh) {
     routeState.fresh = false;
@@ -44,8 +37,28 @@ export function renderCheckin(container, { navigate, routeState = {}, openUrgent
     return getVisibleSteps(answers);
   }
 
-  function nextStep() {
-    clearAutoAdvance();
+  function tryAdvance() {
+    const steps = currentSteps();
+    const step = steps[stepIdx];
+    if (!isStepComplete(step, answers)) {
+      validationError = step.id === 'needs' ? t('checkin.pickOneHelper') : t('checkin.missingRequiredToast');
+      draw();
+      return;
+    }
+    validationError = '';
+    if (stepIdx < steps.length - 1) {
+      stepIdx += 1;
+      persist();
+      draw();
+      window.scrollTo(0, 0);
+    } else {
+      persist();
+      navigate('/plan', { answers });
+    }
+  }
+
+  function skipCurrentStep() {
+    validationError = '';
     const steps = currentSteps();
     if (stepIdx < steps.length - 1) {
       stepIdx += 1;
@@ -59,7 +72,7 @@ export function renderCheckin(container, { navigate, routeState = {}, openUrgent
   }
 
   function prevStep() {
-    clearAutoAdvance();
+    validationError = '';
     if (stepIdx > 0) {
       stepIdx -= 1;
       persist();
@@ -75,7 +88,6 @@ export function renderCheckin(container, { navigate, routeState = {}, openUrgent
     if (stepIdx >= steps.length) stepIdx = Math.max(0, steps.length - 1);
     const step = steps[stepIdx];
     const progressPct = Math.round(((stepIdx + 1) / steps.length) * 100);
-    const complete = isStepComplete(step, answers);
 
     let bodyHtml = '';
 
@@ -94,8 +106,8 @@ export function renderCheckin(container, { navigate, routeState = {}, openUrgent
             </button>`;
           }).join('')}
         </div>
-        ${picked.length === 0 ? `<p class="helper">${esc(t('checkin.pickOneHelper'))}</p>` : ''}
-        <button type="button" class="btn-primary btn-full" id="step-continue" ${complete ? '' : 'disabled'}>${esc(t('nav.continue'))}</button>
+        ${validationError ? `<div class="field-error" role="alert">${iconAlert()}<span>${esc(validationError)}</span></div>` : `<p class="helper">${esc(t('checkin.pickOneHelper'))}</p>`}
+        <button type="button" class="btn-primary btn-full" id="step-continue">${esc(t('nav.continue'))}</button>
       `;
     } else if (step.need) {
       const needName = step.need;
@@ -129,36 +141,44 @@ export function renderCheckin(container, { navigate, routeState = {}, openUrgent
             </div>
           ` : ''}
 
+          ${validationError ? `<div class="field-error" role="alert">${iconAlert()}<span>${esc(validationError)}</span></div>` : ''}
+
+          <div class="row-between">
+            <button type="button" class="btn-text" id="step-skip">${esc(t('nav.skip'))}</button>
+            <button type="button" class="btn-primary" id="step-continue">${esc(t('nav.continue'))}</button>
+          </div>
+        </div>
+      `;
+    } else if (step.id === 'courseDeadline') {
+      const dlOpts = t('checkin.deadlineOptions');
+      bodyHtml = `
+        <h1 class="student-heading" style="font-size:26px;line-height:34px;" tabindex="-1">${esc(t('checkin.courseDeadlineTitle'))}</h1>
+        <div class="stack-24">
           <div class="stack-8">
             <strong class="small">${esc(t('checkin.leavingQ'))}</strong>
             <p class="helper">${esc(t('checkin.leavingHelper'))}</p>
             <div class="segmented-row">
-              <button type="button" class="choice-chip${answers[`${needName}.leaving`] === 'yes' ? ' selected' : ''}" style="justify-content:center;" data-q="${esc(needName)}.leaving" data-val="yes" aria-pressed="${answers[`${needName}.leaving`] === 'yes'}">${esc(t('checkin.yes'))}</button>
-              <button type="button" class="choice-chip${answers[`${needName}.leaving`] === 'no' ? ' selected' : ''}" style="justify-content:center;" data-q="${esc(needName)}.leaving" data-val="no" aria-pressed="${answers[`${needName}.leaving`] === 'no'}">${esc(t('checkin.no'))}</button>
+              <button type="button" class="choice-chip${answers.leavingCourse === 'yes' ? ' selected' : ''}" style="justify-content:center;" data-q="leavingCourse" data-val="yes" aria-pressed="${answers.leavingCourse === 'yes'}">${esc(t('checkin.yes'))}</button>
+              <button type="button" class="choice-chip${answers.leavingCourse === 'no' ? ' selected' : ''}" style="justify-content:center;" data-q="leavingCourse" data-val="no" aria-pressed="${answers.leavingCourse === 'no'}">${esc(t('checkin.no'))}</button>
+            </div>
+          </div>
+
+          <div class="stack-8">
+            <strong class="small">${esc(t('checkin.deadlineQ'))}</strong>
+            <div class="option-list">
+              ${[['week', dlOpts.week], ['month', dlOpts.month], ['no', dlOpts.no]].map(([val, label]) => {
+                const sel = answers.deadline === val;
+                return `<button type="button" class="option-row${sel ? ' selected' : ''}" data-q="deadline" data-val="${esc(val)}" aria-pressed="${sel}">
+                  <span class="radio-dot"></span><span>${esc(label)}</span>
+                </button>`;
+              }).join('')}
             </div>
           </div>
 
           <div class="row-between">
             <button type="button" class="btn-text" id="step-skip">${esc(t('nav.skip'))}</button>
-            <button type="button" class="btn-primary" id="step-continue" ${complete ? '' : 'disabled'}>${esc(t('nav.continue'))}</button>
+            <button type="button" class="btn-primary" id="step-continue">${esc(t('nav.continue'))}</button>
           </div>
-        </div>
-      `;
-    } else if (step.id === 'deadline') {
-      const dlOpts = t('checkin.deadlineOptions');
-      bodyHtml = `
-        <h1 class="student-heading" style="font-size:26px;line-height:34px;" tabindex="-1">${esc(t('checkin.deadlineQ'))}</h1>
-        <div class="option-list">
-          ${[['week', dlOpts.week], ['month', dlOpts.month], ['no', dlOpts.no]].map(([val, label]) => {
-            const sel = answers.deadline === val;
-            return `<button type="button" class="option-row${sel ? ' selected' : ''}" data-auto-q="deadline" data-val="${esc(val)}" aria-pressed="${sel}">
-              <span class="radio-dot"></span><span>${esc(label)}</span>
-            </button>`;
-          }).join('')}
-        </div>
-        <div class="row-between">
-          <button type="button" class="btn-text" id="step-skip">${esc(t('nav.skip'))}</button>
-          <button type="button" class="btn-primary" id="step-continue">${esc(t('nav.continue'))}</button>
         </div>
       `;
     } else if (step.id.startsWith('phq')) {
@@ -166,8 +186,9 @@ export function renderCheckin(container, { navigate, routeState = {}, openUrgent
       const freqLabels = t('checkin.phqFreq');
       bodyHtml = `
         <div class="stack-8">
-          <h1 class="student-heading" style="font-size:26px;line-height:34px;" tabindex="-1">${esc(t('checkin.phqTitle'))}</h1>
+          <h1 class="student-heading" style="font-size:26px;line-height:34px;" tabindex="-1">${esc(t('checkin.phqTitle'))} (${idx + 1}/4)</h1>
           <p class="small muted">${esc(t('checkin.phqIntro'))}</p>
+          <p class="caption">${esc(t('checkin.phqWhyLine'))}</p>
           <div class="banner info"><span class="small">${esc(t('checkin.phqValidationNote'))}</span></div>
         </div>
         <div class="card stack-12">
@@ -175,14 +196,17 @@ export function renderCheckin(container, { navigate, routeState = {}, openUrgent
           <div class="option-list">
             ${[0, 1, 2, 3].map((score) => {
               const sel = String(answers[`phq${idx}`]) === String(score);
-              return `<button type="button" class="option-row${sel ? ' selected' : ''}" data-auto-q="phq${idx}" data-val="${score}" aria-pressed="${sel}">
+              return `<button type="button" class="option-row${sel ? ' selected' : ''}" data-q="phq${idx}" data-val="${score}" aria-pressed="${sel}">
                 <span class="radio-dot"></span><span>${esc(freqLabels[score])}</span>
               </button>`;
             }).join('')}
           </div>
         </div>
         <div class="row-between">
-          <button type="button" class="btn-text" id="phq-skip-all">${esc(t('nav.skipPart'))}</button>
+          <div class="row-wrap">
+            <button type="button" class="btn-text" id="step-skip">${esc(t('nav.skip'))}</button>
+            <button type="button" class="btn-quiet" id="phq-skip-all">${esc(t('nav.skipPart'))}</button>
+          </div>
           <button type="button" class="btn-primary" id="step-continue">${esc(t('nav.continue'))}</button>
         </div>
       `;
@@ -232,7 +256,9 @@ export function renderCheckin(container, { navigate, routeState = {}, openUrgent
             </div>
           </div>
 
-          <button type="button" class="btn-primary btn-full" id="step-continue" ${complete ? '' : 'disabled'}>${esc(t('nav.continue'))}</button>
+          ${validationError ? `<div class="field-error" role="alert">${iconAlert()}<span>${esc(validationError)}</span></div>` : ''}
+
+          <button type="button" class="btn-primary btn-full" id="step-continue">${esc(t('nav.continue'))}</button>
         </div>
       `;
     } else if (step.id === 'reachingOut') {
@@ -240,8 +266,8 @@ export function renderCheckin(container, { navigate, routeState = {}, openUrgent
       const bLabels = t('checkin.barriersOptions');
       const cLabels = t('checkin.contactOptions');
       const tLabels = t('checkin.timingOptions');
-      const contactMethod = answers.contactMethod || 'text';
-      const timing = answers.timing || 'anytime';
+      const contactMethod = answers.contactMethod || null; // Never preselected
+      const timing = answers.timing || null;               // Never preselected
 
       bodyHtml = `
         <h1 class="student-heading" style="font-size:26px;line-height:34px;" tabindex="-1">${esc(t('checkin.reachingTitle'))}</h1>
@@ -262,7 +288,7 @@ export function renderCheckin(container, { navigate, routeState = {}, openUrgent
             <div class="chips-grid-2">
               ${CONTACT_METHODS.map((cm) => {
                 const sel = contactMethod === cm;
-                return `<button type="button" class="choice-chip${sel ? ' selected' : ''}" data-q="contactMethod" data-val="${esc(cm)}" aria-pressed="${sel}">
+                return `<button type="button" class="choice-chip${sel ? ' selected' : ''}" style="border-radius:12px;" data-toggle-opt="contactMethod" data-val="${esc(cm)}" aria-pressed="${sel}">
                   <span>${esc(cLabels[cm])}</span>
                   ${sel ? iconCheck() : ''}
                 </button>`;
@@ -275,9 +301,14 @@ export function renderCheckin(container, { navigate, routeState = {}, openUrgent
             <div class="segmented-row">
               ${TIMING_PREFS.map((tp) => {
                 const sel = timing === tp;
-                return `<button type="button" class="choice-chip${sel ? ' selected' : ''}" style="justify-content:center;" data-q="timing" data-val="${esc(tp)}" aria-pressed="${sel}">${esc(tLabels[tp])}</button>`;
+                return `<button type="button" class="choice-chip seg-rect${sel ? ' selected' : ''}" style="justify-content:center;" data-toggle-opt="timing" data-val="${esc(tp)}" aria-pressed="${sel}">${esc(tLabels[tp])}</button>`;
               }).join('')}
             </div>
+          </div>
+
+          <div class="field">
+            <label for="checkin-extra-note">${esc(t('checkin.extraNoteLabel'))}</label>
+            <textarea id="checkin-extra-note" class="textarea" rows="2" placeholder="${esc(t('checkin.extraNotePlaceholder'))}">${esc(answers.extraNote || '')}</textarea>
           </div>
 
           <div class="row-between">
@@ -297,11 +328,12 @@ export function renderCheckin(container, { navigate, routeState = {}, openUrgent
             <button type="button" class="btn-quiet" id="checkin-quick-exit">${esc(t('nav.quickExit'))}</button>
           </div>
         </div>
+        <div class="row-between" style="margin-bottom:6px;">
+          <span class="caption tabular">${esc(t('nav.stepCounter', { current: stepIdx + 1, total: steps.length }))}</span>
+          <span class="pill pill-neutral">${esc(t('checkin.promisePill'))}</span>
+        </div>
         <div class="progress-hairline" role="progressbar" aria-valuenow="${progressPct}" aria-valuemin="0" aria-valuemax="100">
           <div class="progress-hairline-fill" style="width:${progressPct}%;"></div>
-        </div>
-        <div style="margin-bottom:16px;">
-          <span class="pill pill-neutral">${esc(t('checkin.promisePill'))}</span>
         </div>
         <div class="stack-16">${bodyHtml}</div>
       </div>
@@ -309,17 +341,16 @@ export function renderCheckin(container, { navigate, routeState = {}, openUrgent
 
     container.querySelector('#checkin-back')?.addEventListener('click', prevStep);
     container.querySelector('#checkin-delete')?.addEventListener('click', () => {
-      clearAutoAdvance();
       deleteDraft();
       showToast(t('checkin.draftDeletedToast'));
       navigate('/');
     });
     container.querySelector('#checkin-quick-exit')?.addEventListener('click', onQuickExit);
-    container.querySelector('#step-continue')?.addEventListener('click', nextStep);
-    container.querySelector('#step-skip')?.addEventListener('click', nextStep);
+    container.querySelector('#step-continue')?.addEventListener('click', tryAdvance);
+    container.querySelector('#step-skip')?.addEventListener('click', skipCurrentStep);
 
     container.querySelector('#phq-skip-all')?.addEventListener('click', () => {
-      clearAutoAdvance();
+      validationError = '';
       answers.phqSkipped = true;
       persist();
       const updated = currentSteps();
@@ -331,6 +362,7 @@ export function renderCheckin(container, { navigate, routeState = {}, openUrgent
 
     container.querySelectorAll('[data-need]').forEach((btn) => {
       btn.addEventListener('click', () => {
+        validationError = '';
         const key = btn.dataset.need;
         const curr = new Set(answers.needs || []);
         if (curr.has(key)) curr.delete(key);
@@ -355,24 +387,31 @@ export function renderCheckin(container, { navigate, routeState = {}, openUrgent
 
     container.querySelectorAll('[data-q]').forEach((btn) => {
       btn.addEventListener('click', () => {
+        validationError = '';
         answers[btn.dataset.q] = btn.dataset.val;
         persist();
         draw();
       });
     });
 
-    container.querySelectorAll('[data-auto-q]').forEach((btn) => {
+    container.querySelectorAll('[data-toggle-opt]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        clearAutoAdvance();
-        answers[btn.dataset.autoQ] = btn.dataset.val;
+        const key = btn.dataset.toggleOpt;
+        const val = btn.dataset.val;
+        answers[key] = answers[key] === val ? null : val;
         persist();
         draw();
-        autoAdvanceTimer = setTimeout(() => nextStep(), 220);
       });
+    });
+
+    container.querySelector('#checkin-extra-note')?.addEventListener('input', (e) => {
+      answers.extraNote = e.target.value;
+      persist();
     });
 
     container.querySelectorAll('[data-safety]').forEach((btn) => {
       btn.addEventListener('click', () => {
+        validationError = '';
         const val = btn.dataset.safety;
         answers.safety = val;
         persist();

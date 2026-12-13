@@ -2,30 +2,28 @@
 // Rules, thresholds, target times, departments, and languages belong in config, not hard-coded logic.
 
 export const APP_META = {
-  version: 'v1.2-demo',
+  version: 'v1.3-demo',
   ruleMatrixVersion: 'RM-2026.12-draft',
   clinicianSignOff: 'Pending clinician review (prototype defaults)',
   retentionDays: 90,
-  retentionNote: '[Retention period placeholder: 90 days — university to confirm]',
-  academicRecordConfirmed: false, // Blueprint §2: only show "kept apart from academic record" claim once confirmed
+  academicRecordConfirmed: false,
   crisisLineSample: '1800-599-0019',
   crisisSmsSample: '99990-00112',
   emergencyNumber: '112',
 };
 
-// ServiceNow-aligned priority names (Workflow_Updated.pdf §4)
 export const PRIORITIES = ['4-Low', '3-Moderate', '2-High', '1-Critical'];
 
 export const TARGET_HOURS = {
-  '1-Critical': 1,   // Immediate duty alert; target 1 hour in prototype
-  '2-High': 8,       // Same working day
-  '3-Moderate': 48,  // Within 2 working days
-  '4-Low': 120,      // Within 5 working days
+  '1-Critical': 1,
+  '2-High': 8,
+  '3-Moderate': 48,
+  '4-Low': 120,
 };
 
 export const ESCALATION_THRESHOLDS = {
-  amberRatio: 0.75,  // 75% of target time -> amber warning
-  breachRatio: 1.0,  // 100% of target time -> red & auto-escalate to team lead
+  amberRatio: 0.75,
+  breachRatio: 1.0,
 };
 
 export const MISUSE_LIMITS = {
@@ -34,10 +32,9 @@ export const MISUSE_LIMITS = {
 };
 
 export const SURGE_CONFIG = {
-  activeQueueThreshold: 8, // Surge mode banner shows if open/active cases >= threshold
+  activeQueueThreshold: 10,
 };
 
-// Practical need -> primary team mapping
 export const PRACTICAL_TEAM_MAP = {
   Money: 'Student Finance',
   Housing: 'Housing Office',
@@ -51,7 +48,31 @@ export const CORE_TEAMS = {
   duty: 'Duty Crisis Team',
 };
 
-// Written Rule Matrix (inspected in Admin Settings & recorded on every case)
+// University holidays (MM-DD) skipped when proposing realistic working-day slots
+export const HOLIDAYS_MMDD = new Set(['01-01', '01-26', '08-15', '10-02', '12-25', '12-26']);
+
+// Compute a realistic working date (Mon-Fri, skipping holidays) N working days ahead
+export function addWorkingDays(startDate, workingDaysToAdd) {
+  const d = new Date(startDate.getTime());
+  const isNonWorking = (dt) => {
+    const day = dt.getDay();
+    if (day === 0 || day === 6) return true;
+    const mm = String(dt.getMonth() + 1).padStart(2, '0');
+    const dd = String(dt.getDate()).padStart(2, '0');
+    return HOLIDAYS_MMDD.has(`${mm}-${dd}`);
+  };
+  if (workingDaysToAdd <= 0) {
+    while (isNonWorking(d)) d.setDate(d.getDate() + 1);
+    return d;
+  }
+  let remaining = workingDaysToAdd;
+  while (remaining > 0) {
+    d.setDate(d.getDate() + 1);
+    if (!isNonWorking(d)) remaining -= 1;
+  }
+  return d;
+}
+
 export const RULE_MATRIX = [
   {
     id: 'R1-SAFETY',
@@ -104,7 +125,7 @@ export const RULE_MATRIX = [
     route: 'Matching practical team(s)',
     priority: '4-Low',
     targetHours: 120,
-    fallback: 'Earliest real date + Peer Support / Guided self-help',
+    fallback: 'Domain-matched alternate office + concrete interim checklist',
     clinicianReview: 'Operational rule',
   },
   {
@@ -127,26 +148,24 @@ export const RULE_MATRIX = [
   },
 ];
 
-// 12-Department Service Directory (Workflow_Updated.pdf §6 & §14)
-// Named owner keeps hours and contacts current.
 export const SERVICE_DIRECTORY_OWNER = 'Kavita Nair (Student Services Lead — Sample)';
 
 export const SERVICE_DIRECTORY = [
-  { id: 'finance', name: 'Student Finance', lead: 'Asha Rao', staff: ['Asha Rao', 'Tom Price'], hours: 'Mon–Fri, 09:00–17:00', contact: 'finance-support@uni.example', handles: 'Fee extensions, hardship funds, rent arrears' },
-  { id: 'housing', name: 'Housing Office', lead: 'Neha Kapoor', staff: ['Neha Kapoor', 'Sam Okafor'], hours: 'Mon–Fri, 09:00–18:00', contact: 'housing-desk@uni.example', handles: 'Hostel issues, urgent overnight stay, off-campus disputes' },
-  { id: 'advising', name: 'Academic Advising', lead: 'Dr Meera Iyer', staff: ['Dr Meera Iyer', 'Dr Ben Hart'], hours: 'Mon–Fri, 09:30–16:30', contact: 'advising@uni.example', handles: 'Deadlines, course load, mitigating circumstances' },
-  { id: 'health', name: 'Campus Health Centre', lead: 'Nurse Priya Shah', staff: ['Nurse Priya Shah', 'Dr Kabir Sen'], hours: 'Mon–Sat, 08:30–18:00', contact: 'health-clinic@uni.example', handles: 'Physical health, medical notes, referrals' },
-  { id: 'wellbeing', name: 'Wellbeing Advisers', lead: 'Riya Menon', staff: ['Riya Menon', 'Jordan Lee', 'Kabir Singh'], hours: 'Mon–Fri, 09:00–18:00', contact: 'wellbeing@uni.example', handles: 'First-line support, stress, loneliness, unsure where to start' },
-  { id: 'counselling', name: 'Counselling', lead: 'Dr Anita Desai', staff: ['Dr Anita Desai', 'Mark Ellis'], hours: 'Mon–Fri, 09:00–17:30', contact: 'counselling@uni.example', handles: 'Clinical counselling & ongoing mental health support' },
-  { id: 'duty', name: 'Duty Crisis Team', lead: 'Vikram Rao (On-Duty)', staff: ['Vikram Rao (On-Duty)', 'Dr Anita Desai'], hours: '24/7 Duty Roster', contact: 'duty-alert@uni.example', handles: 'Immediate safety concerns & after-hours escalation' },
-  { id: 'peer', name: 'Peer Support', lead: 'Ananya Bose', staff: ['Ananya Bose (Peer Lead)', 'Rohan Das (Peer)'], hours: 'Mon–Sat, 11:00–19:00', contact: 'peer-support@uni.example', handles: 'Trained student peers, settling in, loneliness' },
-  { id: 'disability', name: 'Disability & Access', lead: 'Sonal Kulkarni', staff: ['Sonal Kulkarni'], hours: 'Mon–Fri, 09:30–17:00', contact: 'access-office@uni.example', handles: 'Exam adjustments, accessibility support' },
-  { id: 'international', name: 'International Student Desk', lead: 'Farah Siddiqui', staff: ['Farah Siddiqui'], hours: 'Mon–Fri, 09:30–17:00', contact: 'intl-desk@uni.example', handles: 'Visas, arrival, cultural transition' },
-  { id: 'careers', name: 'Careers & Internships', lead: 'Arjun Mehta', staff: ['Arjun Mehta'], hours: 'Mon–Fri, 10:00–17:00', contact: 'careers@uni.example', handles: 'Part-time work, placement stress' },
-  { id: 'scholarship', name: 'Scholarships & Aid', lead: 'Deepak Verma', staff: ['Deepak Verma'], hours: 'Mon–Fri, 09:30–16:30', contact: 'scholarships@uni.example', handles: 'Merit/need aid queries, stipend delays' },
+  { id: 'finance', name: 'Student Finance', lead: 'Asha Rao', staff: ['Asha Rao', 'Tom Price'], hours: 'Mon–Fri, 09:00–17:00', contact: 'finance-support@uni.example · Ext 4102', handles: 'Fee extensions, hardship funds, rent arrears' },
+  { id: 'housing', name: 'Housing Office', lead: 'Neha Kapoor', staff: ['Neha Kapoor', 'Sam Okafor'], hours: 'Mon–Fri, 09:00–18:00', contact: 'housing-desk@uni.example · Ext 4108', handles: 'Hostel issues, urgent overnight stay, off-campus disputes' },
+  { id: 'advising', name: 'Academic Advising', lead: 'Dr Meera Iyer', staff: ['Dr Meera Iyer', 'Dr Ben Hart'], hours: 'Mon–Fri, 09:30–16:30', contact: 'advising@uni.example · Ext 4115', handles: 'Deadlines, course load, mitigating circumstances' },
+  { id: 'health', name: 'Campus Health Centre', lead: 'Nurse Priya Shah', staff: ['Nurse Priya Shah', 'Dr Kabir Sen'], hours: 'Mon–Sat, 08:30–18:00', contact: 'health-clinic@uni.example · Ext 4120', handles: 'Physical health, medical notes, referrals' },
+  { id: 'wellbeing', name: 'Wellbeing Advisers', lead: 'Riya Menon', staff: ['Riya Menon', 'Jordan Lee', 'Kabir Singh'], hours: 'Mon–Fri, 09:00–18:00', contact: 'wellbeing@uni.example · Ext 4130', handles: 'First-line support, stress, loneliness, unsure where to start' },
+  { id: 'counselling', name: 'Counselling', lead: 'Dr Anita Desai', staff: ['Dr Anita Desai', 'Mark Ellis'], hours: 'Mon–Fri, 09:00–17:30', contact: 'counselling@uni.example · Ext 4140', handles: 'Clinical counselling & ongoing mental health support' },
+  { id: 'duty', name: 'Duty Crisis Team', lead: 'Vikram Rao (On-Duty)', staff: ['Vikram Rao (On-Duty)', 'Dr Anita Desai'], hours: '24/7 Duty Roster', contact: 'duty-alert@uni.example · Ext 4911', handles: 'Immediate safety concerns & after-hours escalation' },
+  { id: 'peer', name: 'Peer Support', lead: 'Ananya Bose', staff: ['Ananya Bose (Peer Lead)', 'Rohan Das (Peer)'], hours: 'Mon–Sat, 11:00–19:00', contact: 'peer-support@uni.example · Ext 4155', handles: 'Trained student peers, settling in, loneliness' },
+  { id: 'disability', name: 'Disability & Access', lead: 'Sonal Kulkarni', staff: ['Sonal Kulkarni'], hours: 'Mon–Fri, 09:30–17:00', contact: 'access-office@uni.example · Ext 4162', handles: 'Exam adjustments, accessibility support' },
+  { id: 'international', name: 'International Student Desk', lead: 'Farah Siddiqui', staff: ['Farah Siddiqui'], hours: 'Mon–Fri, 09:30–17:00', contact: 'intl-desk@uni.example · Ext 4170', handles: 'Visas, arrival, cultural transition' },
+  { id: 'careers', name: 'Careers & Internships', lead: 'Arjun Mehta', staff: ['Arjun Mehta'], hours: 'Mon–Fri, 10:00–17:00', contact: 'careers@uni.example · Ext 4180', handles: 'Part-time work, placement stress' },
+  { id: 'scholarship', name: 'Scholarships & Aid', lead: 'Deepak Verma', staff: ['Deepak Verma'], hours: 'Mon–Fri, 09:30–16:30', contact: 'scholarships@uni.example · Ext 4190', handles: 'Merit/need aid queries, stipend delays' },
 ];
 
-// Initial Sample Capacity (editable live from Staff Capacity panel -> updates student Plan screen!)
+// Capacity for ALL 12 teams with domain-specific fallback ladders (never routing everyone to Wellbeing)
 export const DEFAULT_CAPACITY = {
   'Student Finance': {
     state: 'Open',
@@ -155,7 +174,8 @@ export const DEFAULT_CAPACITY = {
     time: '10:00',
     heldForHigh: 1,
     heldSlotInDays: 0,
-    equivalent: 'Wellbeing Advisers',
+    equivalent: 'Scholarships & Aid',
+    interimAction: 'List your due bills and fee deadlines on one sheet so Student Finance can review extensions on the first call.',
     lastUpdated: new Date(Date.now() - 25 * 60e3).toISOString(),
   },
   'Housing Office': {
@@ -165,27 +185,30 @@ export const DEFAULT_CAPACITY = {
     time: '14:00',
     heldForHigh: 1,
     heldSlotInDays: 0,
-    equivalent: 'Wellbeing Advisers',
+    equivalent: 'Student Finance',
+    interimAction: 'Keep hostel notices or landlord messages in one folder and request a temporary deposit/rent note if due soon.',
     lastUpdated: new Date(Date.now() - 40 * 60e3).toISOString(),
   },
   'Academic Advising': {
-    state: 'Full', // Intentionally Full so Demo Moment #2 shows honest earliest date + real fallback
+    state: 'Full', // Full so Demo Moment #2 shows honest working-day date + domain fallback + check-back date
     openSlots: 0,
-    nextSlotInDays: 12,
+    nextSlotInDays: 8, // 8 working days ahead
     time: '11:00',
     heldForHigh: 0,
-    heldSlotInDays: 12,
-    equivalent: 'Wellbeing Advisers',
+    heldSlotInDays: 8,
+    equivalent: 'Disability & Access',
+    interimAction: 'Submit the 1-page mitigating-circumstances deadline list today so your faculty tutor can pause late penalties while you wait.',
     lastUpdated: new Date(Date.now() - 15 * 60e3).toISOString(),
   },
   'Campus Health Centre': {
     state: 'Limited',
     openSlots: 3,
-    nextSlotInDays: 4,
+    nextSlotInDays: 3,
     time: '09:30',
     heldForHigh: 1,
     heldSlotInDays: 0,
-    equivalent: 'Wellbeing Advisers',
+    equivalent: 'Disability & Access',
+    interimAction: 'Note when symptoms started and bring any recent prescriptions; use campus nurse triage walk-in (09:00–11:00) if urgent.',
     lastUpdated: new Date(Date.now() - 60 * 60e3).toISOString(),
   },
   'Wellbeing Advisers': {
@@ -196,27 +219,19 @@ export const DEFAULT_CAPACITY = {
     heldForHigh: 2,
     heldSlotInDays: 0,
     equivalent: 'Peer Support',
+    interimAction: 'Write two points you want covered first so the conversation moves at your pace.',
     lastUpdated: new Date(Date.now() - 10 * 60e3).toISOString(),
   },
   'Counselling': {
     state: 'Full',
     openSlots: 0,
-    nextSlotInDays: 16,
+    nextSlotInDays: 10,
     time: '13:00',
-    heldForHigh: 2, // Held slots for 2-High
+    heldForHigh: 2,
     heldSlotInDays: 1,
     equivalent: 'Wellbeing Advisers',
+    interimAction: 'Book an interim Wellbeing Adviser check-in within 1 working day and use the campus tele-support line if distress spikes.',
     lastUpdated: new Date(Date.now() - 35 * 60e3).toISOString(),
-  },
-  'Peer Support': {
-    state: 'Open',
-    openSlots: 9,
-    nextSlotInDays: 1,
-    time: '17:00',
-    heldForHigh: 0,
-    heldSlotInDays: 1,
-    equivalent: null,
-    lastUpdated: new Date(Date.now() - 18 * 60e3).toISOString(),
   },
   'Duty Crisis Team': {
     state: 'Open',
@@ -226,7 +241,63 @@ export const DEFAULT_CAPACITY = {
     heldForHigh: 4,
     heldSlotInDays: 0,
     equivalent: null,
+    interimAction: 'Direct 24/7 crisis line and text duty desk are open immediately.',
     lastUpdated: new Date(Date.now() - 5 * 60e3).toISOString(),
+  },
+  'Peer Support': {
+    state: 'Open',
+    openSlots: 9,
+    nextSlotInDays: 1,
+    time: '17:00',
+    heldForHigh: 0,
+    heldSlotInDays: 1,
+    equivalent: 'Wellbeing Advisers',
+    interimAction: 'Choose whether you prefer a 1-to-1 chat or a quiet campus tea drop-in.',
+    lastUpdated: new Date(Date.now() - 18 * 60e3).toISOString(),
+  },
+  'Disability & Access': {
+    state: 'Open',
+    openSlots: 5,
+    nextSlotInDays: 2,
+    time: '11:30',
+    heldForHigh: 1,
+    heldSlotInDays: 0,
+    equivalent: 'Academic Advising',
+    interimAction: 'Gather any existing accommodation letter or exam timetable so adjustments can be drafted right away.',
+    lastUpdated: new Date(Date.now() - 22 * 60e3).toISOString(),
+  },
+  'International Student Desk': {
+    state: 'Open',
+    openSlots: 4,
+    nextSlotInDays: 1,
+    time: '12:00',
+    heldForHigh: 1,
+    heldSlotInDays: 0,
+    equivalent: 'Peer Support',
+    interimAction: 'Keep your student ID and visa/BRP reference handy if your query involves travel or registration.',
+    lastUpdated: new Date(Date.now() - 30 * 60e3).toISOString(),
+  },
+  'Careers & Internships': {
+    state: 'Open',
+    openSlots: 6,
+    nextSlotInDays: 2,
+    time: '14:30',
+    heldForHigh: 0,
+    heldSlotInDays: 2,
+    equivalent: 'Academic Advising',
+    interimAction: 'Bring your current placement/exam dates so workload options can be mapped.',
+    lastUpdated: new Date(Date.now() - 45 * 60e3).toISOString(),
+  },
+  'Scholarships & Aid': {
+    state: 'Open',
+    openSlots: 5,
+    nextSlotInDays: 1,
+    time: '10:30',
+    heldForHigh: 1,
+    heldSlotInDays: 0,
+    equivalent: 'Student Finance',
+    interimAction: 'Keep your scholarship award ID or bank disbursement date ready for faster verification.',
+    lastUpdated: new Date(Date.now() - 28 * 60e3).toISOString(),
   },
 };
 
@@ -239,7 +310,6 @@ export const TIPS = {
   default: 'Do one small steady thing tonight—a short walk, drinking water, or messaging someone you trust.',
 };
 
-// Seeded sample cases (clearly labelled sample data, never real students)
 export function createSampleCases(now = Date.now()) {
   const hr = 3600e3;
   return [
@@ -252,7 +322,7 @@ export function createSampleCases(now = Date.now()) {
       primaryCategory: 'Health',
       teams: ['Duty Crisis Team'],
       subTasks: [
-        { team: 'Duty Crisis Team', owner: 'Vikram Rao (On-Duty)', status: 'Assigned', nextStep: 'Immediate duty outreach by text/call', targetAt: now + 0.5 * hr },
+        { team: 'Duty Crisis Team', owner: 'Vikram Rao (On-Duty)', status: 'Received', nextStep: 'Immediate duty outreach by text/call', targetAt: now + 0.5 * hr },
       ],
       coordinator: 'Vikram Rao (On-Duty)',
       assignedTo: 'Vikram Rao (On-Duty)',
@@ -265,7 +335,10 @@ export function createSampleCases(now = Date.now()) {
       nextDateText: 'Today, within 1 hour',
       createdAt: now - 0.3 * hr,
       targetAt: now + 0.7 * hr,
+      escalated: false,
+      escalationReason: null,
       contactPreference: 'text',
+      timingPreference: 'anytime',
       barriers: ['I would rather text than talk'],
       deadline: 'week',
       leavingFlag: false,
@@ -305,9 +378,12 @@ export function createSampleCases(now = Date.now()) {
       status: 'Assigned',
       nextStep: 'Same-day check on tonight shelter & food voucher',
       nextDateText: 'Today, 16:00',
-      createdAt: now - 6.5 * hr, // >75% of 8h -> Amber warning
+      createdAt: now - 6.5 * hr,
       targetAt: now + 1.5 * hr,
+      escalated: false,
+      escalationReason: null,
       contactPreference: 'call',
+      timingPreference: 'afternoon',
       barriers: ['I am worried about who will see this'],
       deadline: 'week',
       leavingFlag: false,
@@ -332,7 +408,7 @@ export function createSampleCases(now = Date.now()) {
       sample: true,
       studentId: 'stu-sample-3',
       studentName: 'Kabir Malhotra (Sample)',
-      needs: ['Studies', 'Loneliness'],
+      needs: ['Studies', 'Loneliness', 'Wellbeing'],
       primaryCategory: 'Studies',
       teams: ['Counselling', 'Academic Advising'],
       subTasks: [
@@ -348,10 +424,12 @@ export function createSampleCases(now = Date.now()) {
       status: 'Received',
       nextStep: 'Escalated to Team Lead: target missed',
       nextDateText: 'Escalated — Lead reviewing today',
-      createdAt: now - 10 * hr, // Missed 8h target -> Red + auto-escalated
+      createdAt: now - 10 * hr,
       targetAt: now - 2 * hr,
       escalated: true,
+      escalationReason: 'target_missed',
       contactPreference: 'in-person',
+      timingPreference: 'morning',
       barriers: ['Please ask me before taking any step'],
       deadline: 'week',
       leavingFlag: true,
@@ -388,10 +466,13 @@ export function createSampleCases(now = Date.now()) {
       concernLevel: 'Moderate concern',
       status: 'In progress',
       nextStep: 'Fee instalment plan review',
-      nextDateText: 'Tomorrow, 10:00',
-      createdAt: now - 22 * hr,
+      nextDateText: 'Next working day, 10:00',
+      createdAt: now - 52 * hr, // >48h old so Day-2 check-in genuinely applies
       targetAt: now + 26 * hr,
+      escalated: false,
+      escalationReason: null,
       contactPreference: 'text',
+      timingPreference: 'morning',
       barriers: ['I would rather text than talk'],
       deadline: 'month',
       leavingFlag: false,
@@ -405,8 +486,8 @@ export function createSampleCases(now = Date.now()) {
         { id: 'm3', from: 'staff', author: 'Asha Rao', text: 'Hi Sana, I have reviewed your fee deadline and prepared two instalment options for our 10:00 slot.', at: now - 4 * hr },
       ],
       history: [
-        { status: 'Received', by: 'Student approved', note: 'Routed to Student Finance.', at: now - 22 * hr },
-        { status: 'Assigned', by: 'Asha Rao', note: 'Accepted from team queue.', at: now - 20 * hr },
+        { status: 'Received', by: 'Student approved', note: 'Routed to Student Finance.', at: now - 52 * hr },
+        { status: 'Assigned', by: 'Asha Rao', note: 'Accepted from team queue.', at: now - 48 * hr },
         { status: 'In progress', by: 'Asha Rao', note: 'Prepared instalment options.', at: now - 4 * hr },
       ],
       day2: { contactAnswered: 'yes', outcomeAnswered: null },
@@ -417,24 +498,27 @@ export function createSampleCases(now = Date.now()) {
       sample: true,
       studentId: 'stu-sample-5',
       studentName: 'Devika Patel (Sample)',
-      needs: ['Loneliness'],
+      needs: ['Loneliness', 'Wellbeing'],
       primaryCategory: 'Loneliness',
       teams: ['Wellbeing Advisers'],
       subTasks: [
         { team: 'Wellbeing Advisers', owner: 'Unassigned (Team Lead: Riya Menon)', status: 'Received', nextStep: 'Assign adviser for introductory chat', targetAt: now + 114 * hr },
       ],
       coordinator: 'Riya Menon',
-      assignedTo: null, // Unassigned tab demo
+      assignedTo: null,
       priority: '4-Low',
       ruleId: 'R7-DEFAULT',
       ruleVersion: APP_META.ruleMatrixVersion,
       concernLevel: 'Low concern',
       status: 'Received',
       nextStep: 'Team queue assignment',
-      nextDateText: 'Within 2 days',
+      nextDateText: 'Within 2 working days',
       createdAt: now - 6 * hr,
       targetAt: now + 114 * hr,
+      escalated: false,
+      escalationReason: null,
       contactPreference: 'email',
+      timingPreference: 'anytime',
       barriers: ['I worry that no one will understand'],
       deadline: 'no',
       leavingFlag: false,

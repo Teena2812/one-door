@@ -1,6 +1,6 @@
-// Post-approval Student Workspace: 3 bottom tabs (Case, Support, You)
+// Post-approval Student Workspace: Case, Support (with search & contacts), You
 import { t, getLang, setLang } from '../locales/index.js';
-import { SERVICE_DIRECTORY, SERVICE_DIRECTORY_OWNER, TIPS } from '../config/rules.config.js';
+import { SERVICE_DIRECTORY, SERVICE_DIRECTORY_OWNER } from '../config/rules.config.js';
 import {
   getStudentCases,
   addCaseMessage,
@@ -33,6 +33,7 @@ export function renderStudentWorkspace(container, {
 }) {
   const session = getSession();
   let selectedCaseId = routeState.activeCaseId || null;
+  let dirSearch = '';
 
   function draw() {
     const myCases = getStudentCases(session.id);
@@ -58,6 +59,26 @@ export function renderStudentWorkspace(container, {
         const curStageIdx = activeCase.status === 'Closed'
           ? 4
           : Math.max(0, stages.indexOf(activeCase.status));
+
+        const ageHours = (Date.now() - activeCase.createdAt) / 3600e3;
+        const isSimulatedDay2 = ageHours < 48;
+        const targetActuallyPassed = Date.now() > activeCase.targetAt;
+
+        let escalationBannerHtml = '';
+        if (activeCase.escalated && activeCase.status !== 'Closed') {
+          let bannerText = t('tracker.escalatedReopenBanner');
+          if (activeCase.escalationReason === 'target_missed' && targetActuallyPassed) {
+            bannerText = t('tracker.escalatedTargetBanner');
+          } else if (activeCase.escalationReason === 'day2_no_contact') {
+            bannerText = t('tracker.escalatedDay2Banner');
+          }
+          escalationBannerHtml = `
+            <div class="banner warning">
+              ${iconAlert()}
+              <span>${esc(bannerText)}</span>
+            </div>
+          `;
+        }
 
         tabBody = `
           <div class="stack-24">
@@ -99,10 +120,12 @@ export function renderStudentWorkspace(container, {
               ` : ''}
             </div>
 
-            ${activeCase.escalated && activeCase.status !== 'Closed' ? `
-              <div class="banner warning">
-                ${iconAlert()}
-                <span>${esc(t('tracker.escalatedBanner'))}</span>
+            ${escalationBannerHtml}
+
+            ${activeCase.mergedInto ? `
+              <div class="banner info">
+                ${iconCheck()}
+                <span>${esc(t('tracker.mergedBanner', { id: activeCase.mergedInto }))}</span>
               </div>
             ` : ''}
 
@@ -125,6 +148,7 @@ export function renderStudentWorkspace(container, {
 
             ${activeCase.status !== 'Closed' && activeCase.status !== 'Resolved' && activeCase.day2?.contactAnswered == null ? `
               <div class="card stack-12">
+                ${isSimulatedDay2 ? `<span class="pill pill-neutral" style="width:fit-content;">${esc(t('tracker.day2SimPill'))}</span>` : ''}
                 <strong class="small">${esc(t('tracker.day2Title'))}</strong>
                 <div class="row-wrap">
                   <button type="button" class="btn-secondary" style="min-height:44px;padding:6px 14px;font-size:14px;" id="day2-yes">${esc(t('tracker.day2Yes'))}</button>
@@ -181,6 +205,7 @@ export function renderStudentWorkspace(container, {
               </div>
               ${activeCase.status !== 'Closed' ? `
                 <form id="stu-msg-form" style="display:flex;gap:8px;">
+                  <label class="sr-only" for="stu-msg-input">${esc(t('tracker.msgPlaceholder'))}</label>
                   <input id="stu-msg-input" class="input" type="text" placeholder="${esc(t('tracker.msgPlaceholder'))}">
                   <button type="submit" class="btn-primary" style="flex:none;">${esc(t('tracker.sendMsg'))}</button>
                 </form>
@@ -197,6 +222,16 @@ export function renderStudentWorkspace(container, {
         `;
       }
     } else if (activeTab === 'support') {
+      const q = dirSearch.trim().toLowerCase();
+      const filteredDir = q
+        ? SERVICE_DIRECTORY.filter((d) =>
+            d.name.toLowerCase().includes(q) ||
+            d.handles.toLowerCase().includes(q) ||
+            d.contact.toLowerCase().includes(q) ||
+            d.lead.toLowerCase().includes(q)
+          )
+        : SERVICE_DIRECTORY;
+
       tabBody = `
         <div class="stack-24">
           <div>
@@ -213,9 +248,9 @@ export function renderStudentWorkspace(container, {
           <div class="card stack-12">
             <strong>${esc(t('support.fallbacksTitle'))}</strong>
             <ul class="stack-8" style="margin:0;padding-left:18px;">
-              <li class="small">${esc(t('tips.Money') || TIPS.Money)}</li>
-              <li class="small">${esc(t('tips.Studies') || TIPS.Studies)}</li>
-              <li class="small">${esc(t('tips.default') || TIPS.default)}</li>
+              <li class="small">${esc(t('tips.Money'))}</li>
+              <li class="small">${esc(t('tips.Studies'))}</li>
+              <li class="small">${esc(t('tips.default'))}</li>
             </ul>
           </div>
 
@@ -224,14 +259,19 @@ export function renderStudentWorkspace(container, {
               <strong>${esc(t('support.directoryTitle'))}</strong>
               <p class="caption">${esc(t('support.directoryOwner'))} ${esc(SERVICE_DIRECTORY_OWNER)}</p>
             </div>
+            <div class="field">
+              <label class="sr-only" for="sup-dir-search">${esc(t('support.directorySearchPlaceholder'))}</label>
+              <input id="sup-dir-search" class="input" type="search" placeholder="${esc(t('support.directorySearchPlaceholder'))}" value="${esc(dirSearch)}">
+            </div>
             <div class="stack-8">
-              ${SERVICE_DIRECTORY.map((d) => `
+              ${filteredDir.length === 0 ? `<p class="small muted">${esc(t('support.directoryEmpty'))}</p>` : filteredDir.map((d) => `
                 <div class="card" style="padding:14px 16px;">
                   <div class="row-between">
                     <strong class="small">${esc(d.name)}</strong>
                     <span class="caption">${esc(d.hours)}</span>
                   </div>
-                  <p class="caption" style="margin-top:4px;">${esc(d.handles)} · Lead: ${esc(d.lead)}</p>
+                  <p class="caption" style="margin-top:4px;">${esc(d.handles)}</p>
+                  <p class="caption" style="margin-top:4px;"><strong>${esc(t('support.directoryLeadLabel'))}</strong> ${esc(d.lead)} · <strong>${esc(t('support.directoryContactLabel'))}</strong> ${esc(d.contact)}</p>
                 </div>
               `).join('')}
             </div>
@@ -248,18 +288,18 @@ export function renderStudentWorkspace(container, {
           <div class="card stack-12">
             <strong class="small">${esc(t('you.languageLabel'))}</strong>
             <div class="segmented-row">
-              <button type="button" class="choice-chip${lang === 'en' ? ' selected' : ''}" style="justify-content:center;" data-you-lang="en">EN</button>
-              <button type="button" class="choice-chip${lang === 'hi' ? ' selected' : ''}" style="justify-content:center;" data-you-lang="hi">हिन्दी</button>
-              <button type="button" class="choice-chip${lang === 'hinglish' ? ' selected' : ''}" style="justify-content:center;" data-you-lang="hinglish">Hinglish</button>
+              <button type="button" class="choice-chip seg-rect${lang === 'en' ? ' selected' : ''}" style="justify-content:center;" data-you-lang="en">EN</button>
+              <button type="button" class="choice-chip seg-rect${lang === 'hi' ? ' selected' : ''}" style="justify-content:center;" data-you-lang="hi">हिन्दी</button>
+              <button type="button" class="choice-chip seg-rect${lang === 'hinglish' ? ' selected' : ''}" style="justify-content:center;" data-you-lang="hinglish">Hinglish</button>
             </div>
           </div>
 
           <div class="card stack-12">
             <strong class="small">${esc(t('you.themeLabel'))}</strong>
             <div class="segmented-row">
-              <button type="button" class="choice-chip${theme === 'light' ? ' selected' : ''}" style="justify-content:center;" data-theme="light">${esc(t('you.themeLight'))}</button>
-              <button type="button" class="choice-chip${theme === 'dark' ? ' selected' : ''}" style="justify-content:center;" data-theme="dark">${esc(t('you.themeDark'))}</button>
-              <button type="button" class="choice-chip${theme === 'system' ? ' selected' : ''}" style="justify-content:center;" data-theme="system">${esc(t('you.themeSystem'))}</button>
+              <button type="button" class="choice-chip seg-rect${theme === 'light' ? ' selected' : ''}" style="justify-content:center;" data-theme="light">${esc(t('you.themeLight'))}</button>
+              <button type="button" class="choice-chip seg-rect${theme === 'dark' ? ' selected' : ''}" style="justify-content:center;" data-theme="dark">${esc(t('you.themeDark'))}</button>
+              <button type="button" class="choice-chip seg-rect${theme === 'system' ? ' selected' : ''}" style="justify-content:center;" data-theme="system">${esc(t('you.themeSystem'))}</button>
             </div>
           </div>
 
@@ -366,6 +406,16 @@ export function renderStudentWorkspace(container, {
     }
 
     container.querySelector('#sup-urgent-btn')?.addEventListener('click', openUrgent);
+    container.querySelector('#sup-dir-search')?.addEventListener('input', (e) => {
+      dirSearch = e.target.value;
+      const pos = e.target.selectionStart ?? dirSearch.length;
+      draw();
+      const restored = container.querySelector('#sup-dir-search');
+      if (restored) {
+        restored.focus();
+        try { restored.setSelectionRange(pos, pos); } catch { /* ignore */ }
+      }
+    });
 
     container.querySelectorAll('[data-you-lang]').forEach((b) => {
       b.addEventListener('click', () => {

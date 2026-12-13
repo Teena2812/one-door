@@ -1,4 +1,7 @@
 // Check-in step configuration & answer normalizer
+// Leaving question is asked ONCE on its own general step (never repeated per need).
+// Contact preference and timing are NEVER preselected.
+
 export const NEED_KEYS = ['Money', 'Housing', 'Studies', 'Health', 'Loneliness', 'Not sure'];
 export const FOLLOW_UP_NEEDS = ['Money', 'Housing', 'Studies', 'Loneliness'];
 
@@ -20,7 +23,7 @@ export const STEPS = [
   { id: 'housing', need: 'Housing', show: (a) => !a.quickStart && (a.needs || []).includes('Housing') },
   { id: 'studies', need: 'Studies', show: (a) => !a.quickStart && (a.needs || []).includes('Studies') },
   { id: 'loneliness', need: 'Loneliness', show: (a) => !a.quickStart && (a.needs || []).includes('Loneliness') },
-  { id: 'deadline', skippable: true, show: (a) => !a.quickStart },
+  { id: 'courseDeadline', skippable: true, show: (a) => !a.quickStart },
   { id: 'phq0', phqIndex: 0, skippable: true, show: (a) => !a.quickStart && !a.phqSkipped },
   { id: 'phq1', phqIndex: 1, skippable: true, show: (a) => !a.quickStart && !a.phqSkipped },
   { id: 'phq2', phqIndex: 2, skippable: true, show: (a) => !a.quickStart && !a.phqSkipped },
@@ -37,10 +40,10 @@ export function isStepComplete(step, a) {
   if (step.optional || step.skippable) return true;
   if (step.id === 'needs') return Array.isArray(a.needs) && a.needs.length > 0;
   if (step.id === 'money') {
-    return a['Money.stress'] != null && a['Money.missedBill'] != null && a['Money.leaving'] != null;
+    return a['Money.stress'] != null && a['Money.missedBill'] != null;
   }
   if (step.need) {
-    return a[`${step.need}.stress`] != null && a[`${step.need}.leaving`] != null;
+    return a[`${step.need}.stress`] != null;
   }
   if (step.id === 'impactSafety') {
     if (a.quickStart) return a.safety != null;
@@ -55,7 +58,6 @@ export function toRuleAnswers(a) {
   for (const n of FOLLOW_UP_NEEDS.filter((k) => needs.includes(k))) {
     followUps[n] = {
       stress: a[`${n}.stress`],
-      leaving: a[`${n}.leaving`] === 'yes',
       ...(n === 'Money' && { missedBill: a['Money.missedBill'] === 'yes' }),
     };
   }
@@ -65,13 +67,16 @@ export function toRuleAnswers(a) {
     quickStart: !!a.quickStart,
     needs,
     followUps,
+    leavingCourse: a.leavingCourse === 'yes',
     deadline: a.deadline || 'no',
     phq: phqComplete ? [0, 1, 2, 3].map((i) => Number(a[`phq${i}`])) : null,
+    phqAnsweredCount: a.phqSkipped ? 0 : [0, 1, 2, 3].filter((i) => a[`phq${i}`] != null).length,
     impact: a.impact || 'Not much',
-    practicalUrgency: a.practicalUrgency || 'yes', // 'yes' = safe place & food tonight, 'no' = needs tonight help
-    safety: a.safety || 'unknown', // Skipped safety = 'unknown', never assumed safe
-    contactMethod: a.contactMethod || (barriers.includes('text') ? 'text' : 'text'),
-    timing: a.timing || 'anytime',
+    practicalUrgency: a.practicalUrgency || 'yes',
+    safety: a.safety || 'unknown',
+    contactMethod: a.contactMethod || null,
+    timing: a.timing || null,
     barriers,
+    extraNote: (a.extraNote || '').trim(),
   };
 }

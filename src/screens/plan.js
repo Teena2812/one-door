@@ -1,4 +1,5 @@
-// S6 Provisional Plan screen (shows named person, team, honest earliest date + fallback ladder when Full)
+// S6 Provisional Plan screen (shows WHY each team was matched, realistic working-day dates,
+// concrete interim action + check-back date when full, and no repeated time prompt if already picked)
 import { t } from '../locales/index.js';
 import { toRuleAnswers } from '../core/checkinConfig.js';
 import { buildProvisionalPlan } from '../core/ruleEngine.js';
@@ -14,7 +15,8 @@ export function renderPlan(container, { navigate, routeState = {} }) {
   }
   const rawAnswers = routeState.answers || draft.answers;
   const excludedTeams = routeState.excludedTeams || draft.excludedTeams || [];
-  let timingPref = rawAnswers.timing || 'anytime';
+  let timingPref = rawAnswers.timing || null;
+  let editingTime = !timingPref;
 
   function draw() {
     const ruleAnswers = toRuleAnswers({ ...rawAnswers, timing: timingPref });
@@ -43,6 +45,7 @@ export function renderPlan(container, { navigate, routeState = {} }) {
               const primaryOpt = card.options[0];
               const dateStr = formatSlotDate(primaryOpt.inDays, primaryOpt.time);
               const eqOpt = card.options.find((o) => o.kind === 'equivalent');
+              const checkBackDate = formatSlotDate(Math.min(2, Math.max(1, primaryOpt.inDays - 1)), '');
 
               return `
                 <article class="card-raised stack-12">
@@ -61,6 +64,8 @@ export function renderPlan(container, { navigate, routeState = {} }) {
                     </div>
                   </div>
 
+                  <p class="small"><strong>${esc(t('plan.whyMatchedLabel'))}</strong> ${esc(card.reason)}</p>
+
                   <div class="card-subtle" style="padding:12px 14px;">
                     <div class="row-between">
                       <span class="small muted">${esc(t('plan.earliestLabel'))}</span>
@@ -77,9 +82,10 @@ export function renderPlan(container, { navigate, routeState = {} }) {
                   ${card.full ? `
                     <div class="stack-8" style="border-top:1px solid var(--border);padding-top:12px;">
                       <p class="small">${esc(t('plan.serviceFullMsg', { days: primaryOpt.inDays, date: dateStr }))}</p>
+                      ${primaryOpt.interimAction ? `<p class="small"><strong>${esc(t('plan.interimLabel'))}</strong> ${esc(primaryOpt.interimAction)}</p>` : ''}
+                      <p class="small muted"><strong>${esc(t('plan.checkBackLabel'))}</strong> ${esc(checkBackDate)}</p>
                       <ul class="stack-8" style="margin:0;padding-left:18px;">
-                        ${eqOpt ? `<li class="small"><strong>${esc(t('plan.fallbackEquivalent', { team: eqOpt.team, days: eqOpt.inDays }))}</strong></li>` : ''}
-                        <li class="small muted">${esc(t('plan.fallbackSelfHelp'))}</li>
+                        ${eqOpt ? `<li class="small"><strong>${esc(t('plan.fallbackEquivalent', { team: eqOpt.team, date: formatSlotDate(eqOpt.inDays, eqOpt.time) }))}</strong></li>` : ''}
                         <li class="small muted">${esc(t('plan.fallbackTele'))}</li>
                       </ul>
                     </div>
@@ -90,13 +96,20 @@ export function renderPlan(container, { navigate, routeState = {} }) {
           </div>
 
           <div class="card stack-12">
-            <strong class="small">${esc(t('plan.changeTimeLabel'))}</strong>
-            <div class="segmented-row">
-              ${['morning', 'afternoon', 'anytime'].map((tp) => {
-                const sel = timingPref === tp;
-                return `<button type="button" class="choice-chip${sel ? ' selected' : ''}" style="justify-content:center;" data-timing="${esc(tp)}" aria-pressed="${sel}">${esc(t(`checkin.timingOptions.${tp}`))}</button>`;
-              }).join('')}
+            <div class="row-between">
+              <strong class="small">${esc(t('plan.timePrefTitle'))}</strong>
+              ${!editingTime && timingPref ? `<button type="button" class="btn-text" style="min-height:36px;padding:4px 8px;" id="plan-edit-time">${esc(t('checkin.timingOptions.' + timingPref))}</button>` : ''}
             </div>
+            ${editingTime ? `
+              <div class="segmented-row">
+                ${['morning', 'afternoon', 'anytime'].map((tp) => {
+                  const sel = timingPref === tp;
+                  return `<button type="button" class="choice-chip seg-rect${sel ? ' selected' : ''}" style="justify-content:center;" data-timing="${esc(tp)}" aria-pressed="${sel}">${esc(t(`checkin.timingOptions.${tp}`))}</button>`;
+                }).join('')}
+              </div>
+            ` : `
+              <p class="small muted">${esc(t('plan.timePrefChosen', { pref: t(`checkin.timingOptions.${timingPref}`) }))}</p>
+            `}
             <p class="caption">${esc(t('plan.expectations'))}</p>
           </div>
 
@@ -106,6 +119,10 @@ export function renderPlan(container, { navigate, routeState = {} }) {
     `;
 
     container.querySelector('#plan-back')?.addEventListener('click', () => navigate('/checkin'));
+    container.querySelector('#plan-edit-time')?.addEventListener('click', () => {
+      editingTime = true;
+      draw();
+    });
     container.querySelectorAll('[data-timing]').forEach((btn) => {
       btn.addEventListener('click', () => {
         timingPref = btn.dataset.timing;

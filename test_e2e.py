@@ -191,9 +191,9 @@ def check_playwright_e2e():
                 page.locator("#step-continue").click()
                 page.locator('[data-q="Money.stress"][data-val="Quite"]').click()
                 page.locator('[data-q="Money.missedBill"][data-val="no"]').click()
-                page.locator('[data-q="Money.leaving"][data-val="no"]').click()
                 page.locator("#step-continue").click()
-                page.locator("#step-skip").click()  # deadline
+                page.locator('[data-q="leavingCourse"][data-val="no"]').click()
+                page.locator("#step-continue").click()  # course & deadline
                 page.locator("#phq-skip-all").click()
                 page.locator('[data-q="impact"][data-val="Some days"]').click()
                 page.locator('[data-q="practicalUrgency"][data-val="yes"]').click()

@@ -1,4 +1,4 @@
-// Unified Application Shell & Router (Landing, Guide, Login, Student Flow, Tracker, Urgent, Staff/Lead/Admin)
+// Unified Application Shell & Router (Distinct Privacy vs How-This-Works modals, Signed-in Header, Presenter Demo Bar)
 import { t, getLang, setLang } from './locales/index.js';
 import {
   DEMO_USERS,
@@ -22,6 +22,7 @@ const THEME_KEY = 'onedoor_theme_v1';
 
 let currentPath = '/';
 let currentState = {};
+let presenterBarCollapsed = false;
 
 function getTheme() {
   try {
@@ -67,31 +68,43 @@ function openUrgent() {
   });
 }
 
-function openHowModal() {
+function openInfoModal(dictKey) {
   const backdrop = document.getElementById('how-backdrop');
   const panel = document.getElementById('how-panel');
   backdrop.setAttribute('aria-hidden', 'false');
   backdrop.classList.add('open');
 
+  const paragraphs = [1, 2, 3, 4]
+    .map((n) => t(`${dictKey}.body${n}`))
+    .filter(Boolean);
+
   panel.innerHTML = `
     <div class="sheet-handle"></div>
-    <h2 id="how-modal-title" class="student-heading" style="font-size:24px;line-height:32px;">${esc(t('howModal.title'))}</h2>
-    <p class="small muted">${esc(t('howModal.subtitle'))}</p>
-    <div class="stack-12 small">
-      <p>${esc(t('howModal.body1'))}</p>
-      <p>${esc(t('howModal.body2'))}</p>
-      <p>${esc(t('howModal.body3'))}</p>
+    <div class="row-between">
+      <h2 id="how-modal-title" class="student-heading" style="font-size:24px;line-height:32px;">${esc(t(`${dictKey}.title`))}</h2>
+      <button type="button" class="btn-quiet" style="min-height:36px;" id="x-how-modal" aria-label="${esc(t(`${dictKey}.close`))}">×</button>
     </div>
-    <button type="button" class="btn-primary btn-full" id="close-how-modal">${esc(t('howModal.close'))}</button>
+    <p class="small muted">${esc(t(`${dictKey}.subtitle`))}</p>
+    <div class="stack-12 small">
+      ${paragraphs.map((p) => `<p>${esc(p)}</p>`).join('')}
+    </div>
+    <button type="button" class="btn-primary btn-full" id="close-how-modal">${esc(t(`${dictKey}.close`))}</button>
   `;
 
   const close = () => {
     backdrop.classList.remove('open');
     backdrop.setAttribute('aria-hidden', 'true');
+    document.removeEventListener('keydown', onEsc);
   };
+  const onEsc = (e) => { if (e.key === 'Escape') close(); };
+  document.addEventListener('keydown', onEsc);
   panel.querySelector('#close-how-modal')?.addEventListener('click', close);
+  panel.querySelector('#x-how-modal')?.addEventListener('click', close);
   backdrop.onclick = (e) => { if (e.target === backdrop) close(); };
 }
+
+const openHowModal = () => openInfoModal('howModal');
+const openPrivacyModal = () => openInfoModal('privacyModal');
 
 function onQuickExit() {
   deleteDraft();
@@ -110,37 +123,52 @@ function renderSampleAndOfflineBars() {
         ? (session.team === 'Counselling' ? 'staff_counselling' : session.team === 'Academic Advising' ? 'staff_advising' : 'staff_finance')
         : 'student';
 
-  bar.innerHTML = `
-    <div class="sample-bar-left">
-      <span class="pill pill-neutral">${esc(t('brand.samplePill'))}</span>
-      <span>${esc(t('brand.sampleBanner'))}</span>
-    </div>
-    <div class="demo-switcher">
-      <label for="demo-role-select">${esc(t('brand.demoRoleLabel'))}</label>
-      <select id="demo-role-select" class="demo-select">
-        <option value="student"${demoRoleKey === 'student' ? ' selected' : ''}>Student (Aarav)</option>
-        <option value="staff_finance"${demoRoleKey === 'staff_finance' ? ' selected' : ''}>Staff — Finance (Asha)</option>
-        <option value="staff_counselling"${demoRoleKey === 'staff_counselling' ? ' selected' : ''}>Staff — Counselling (Dr Anita)</option>
-        <option value="staff_advising"${demoRoleKey === 'staff_advising' ? ' selected' : ''}>Staff — Academic Advising</option>
-        <option value="lead"${demoRoleKey === 'lead' ? ' selected' : ''}>Team Lead (Kavita)</option>
-        <option value="admin"${demoRoleKey === 'admin' ? ' selected' : ''}>System Admin</option>
-      </select>
-    </div>
-  `;
+  if (presenterBarCollapsed) {
+    bar.innerHTML = `
+      <div class="sample-bar-left">
+        <span class="pill pill-neutral">${esc(t('brand.samplePill'))}</span>
+        <span>${esc(t('brand.sampleBanner'))}</span>
+      </div>
+      <button type="button" class="btn-quiet" style="min-height:28px;font-size:12px;" id="toggle-presenter-bar">${esc(t('brand.showPresenterBar'))}</button>
+    `;
+    bar.querySelector('#toggle-presenter-bar')?.addEventListener('click', () => {
+      presenterBarCollapsed = false;
+      renderSampleAndOfflineBars();
+    });
+  } else {
+    bar.innerHTML = `
+      <div class="sample-bar-left">
+        <span class="pill pill-neutral">${esc(t('brand.samplePill'))}</span>
+        <span>${esc(t('brand.sampleBanner'))}</span>
+      </div>
+      <div class="demo-switcher">
+        <label for="demo-role-select">${esc(t('brand.demoRoleLabel'))}</label>
+        <select id="demo-role-select" class="demo-select">
+          <option value="student"${demoRoleKey === 'student' ? ' selected' : ''}>Student (Aarav)</option>
+          <option value="staff_finance"${demoRoleKey === 'staff_finance' ? ' selected' : ''}>Staff — Finance (Asha)</option>
+          <option value="staff_counselling"${demoRoleKey === 'staff_counselling' ? ' selected' : ''}>Staff — Counselling (Dr Anita)</option>
+          <option value="staff_advising"${demoRoleKey === 'staff_advising' ? ' selected' : ''}>Staff — Academic Advising</option>
+          <option value="lead"${demoRoleKey === 'lead' ? ' selected' : ''}>Team Lead (Kavita)</option>
+          <option value="admin"${demoRoleKey === 'admin' ? ' selected' : ''}>System Admin</option>
+        </select>
+        <button type="button" class="btn-quiet" style="min-height:28px;font-size:12px;padding:2px 8px;" id="toggle-presenter-bar">${esc(t('brand.hidePresenterBar'))}</button>
+      </div>
+    `;
 
-  bar.querySelector('#demo-role-select')?.addEventListener('change', (e) => {
-    const key = e.target.value;
-    const picked = DEMO_USERS[key];
-    if (!picked) return;
-    setSession({ ...picked });
-    if (picked.role === 'student') {
-      navigate('/');
-    } else if (picked.role === 'admin') {
-      navigate('/staff/settings');
-    } else {
-      navigate('/staff/queue');
-    }
-  });
+    bar.querySelector('#demo-role-select')?.addEventListener('change', (e) => {
+      const key = e.target.value;
+      const picked = DEMO_USERS[key];
+      if (!picked) return;
+      setSession({ ...picked });
+      if (picked.role === 'student') navigate('/');
+      else if (picked.role === 'admin') navigate('/staff/settings');
+      else navigate('/staff/queue');
+    });
+    bar.querySelector('#toggle-presenter-bar')?.addEventListener('click', () => {
+      presenterBarCollapsed = true;
+      renderSampleAndOfflineBars();
+    });
+  }
 
   const offlineSlot = document.getElementById('offline-slot');
   if (!navigator.onLine) {
@@ -155,6 +183,10 @@ function renderTopbar() {
   const lang = getLang();
   const session = getSession();
   const isStaffRoute = currentPath.startsWith('/staff');
+
+  const studentAccountControl = session.verified && session.role === 'student'
+    ? `<button type="button" class="btn-signin-quiet" id="top-account-btn" style="color:var(--accent);font-weight:600;">${esc(t('nav.signedInStudent'))}</button>`
+    : `<button type="button" class="btn-signin-quiet" id="top-signin-btn">${esc(t('nav.signIn'))}</button>`;
 
   topbar.innerHTML = `
     <div class="topbar-inner">
@@ -171,7 +203,7 @@ function renderTopbar() {
             <button type="button" class="lang-btn" data-top-lang="hi" aria-pressed="${lang === 'hi'}">हिन्दी</button>
             <button type="button" class="lang-btn" data-top-lang="hinglish" aria-pressed="${lang === 'hinglish'}">Hinglish</button>
           </div>
-          <button type="button" class="btn-signin-quiet" id="top-signin-btn">${esc(t('nav.signIn'))}</button>
+          ${studentAccountControl}
           <button type="button" class="btn-urgent-top" id="top-urgent-btn">${esc(t('nav.needHelpNow'))}</button>
         ` : `
           <button type="button" class="btn-signin-quiet" id="top-student-home">Student view</button>
@@ -194,6 +226,9 @@ function renderTopbar() {
   topbar.querySelector('#top-signin-btn')?.addEventListener('click', () => {
     navigate('/login', { tab: isStaffRoute ? 'staff' : 'student' });
   });
+  topbar.querySelector('#top-account-btn')?.addEventListener('click', () => {
+    navigate('/case');
+  });
   topbar.querySelector('#top-urgent-btn')?.addEventListener('click', openUrgent);
   topbar.querySelector('#top-student-home')?.addEventListener('click', () => {
     setSession({ ...DEMO_USERS.student });
@@ -208,6 +243,7 @@ function renderMain() {
     routeState: currentState,
     openUrgent,
     openHowModal,
+    openPrivacyModal,
     onQuickExit,
     refresh: renderAll,
     getTheme,
@@ -215,48 +251,20 @@ function renderMain() {
     onAuthSuccess: renderAll,
   };
 
-  if (currentPath === '/' || currentPath === '/landing') {
-    return renderLanding(main, ctx);
-  }
-  if (currentPath === '/guide') {
-    return renderGuide(main, ctx);
-  }
-  if (currentPath === '/login') {
-    return renderLogin(main, ctx);
-  }
-  if (currentPath === '/checkin') {
-    return renderCheckin(main, ctx);
-  }
-  if (currentPath === '/plan') {
-    return renderPlan(main, ctx);
-  }
-  if (currentPath === '/summary') {
-    return renderSummary(main, ctx);
-  }
-  if (currentPath === '/confirm') {
-    return renderConfirm(main, ctx);
-  }
-  if (currentPath === '/case') {
-    return renderStudentWorkspace(main, { ...ctx, activeTab: 'case' });
-  }
-  if (currentPath === '/support') {
-    return renderStudentWorkspace(main, { ...ctx, activeTab: 'support' });
-  }
-  if (currentPath === '/you') {
-    return renderStudentWorkspace(main, { ...ctx, activeTab: 'you' });
-  }
-  if (currentPath === '/staff' || currentPath === '/staff/queue') {
-    return renderStaffWorkspace(main, { ...ctx, section: 'queue' });
-  }
-  if (currentPath === '/staff/capacity') {
-    return renderStaffWorkspace(main, { ...ctx, section: 'capacity' });
-  }
-  if (currentPath === '/staff/directory') {
-    return renderStaffWorkspace(main, { ...ctx, section: 'directory' });
-  }
-  if (currentPath === '/staff/settings') {
-    return renderStaffWorkspace(main, { ...ctx, section: 'settings' });
-  }
+  if (currentPath === '/' || currentPath === '/landing') return renderLanding(main, ctx);
+  if (currentPath === '/guide') return renderGuide(main, ctx);
+  if (currentPath === '/login') return renderLogin(main, ctx);
+  if (currentPath === '/checkin') return renderCheckin(main, ctx);
+  if (currentPath === '/plan') return renderPlan(main, ctx);
+  if (currentPath === '/summary') return renderSummary(main, ctx);
+  if (currentPath === '/confirm') return renderConfirm(main, ctx);
+  if (currentPath === '/case') return renderStudentWorkspace(main, { ...ctx, activeTab: 'case' });
+  if (currentPath === '/support') return renderStudentWorkspace(main, { ...ctx, activeTab: 'support' });
+  if (currentPath === '/you') return renderStudentWorkspace(main, { ...ctx, activeTab: 'you' });
+  if (currentPath === '/staff' || currentPath === '/staff/queue') return renderStaffWorkspace(main, { ...ctx, section: 'queue' });
+  if (currentPath === '/staff/capacity') return renderStaffWorkspace(main, { ...ctx, section: 'capacity' });
+  if (currentPath === '/staff/directory') return renderStaffWorkspace(main, { ...ctx, section: 'directory' });
+  if (currentPath === '/staff/settings') return renderStaffWorkspace(main, { ...ctx, section: 'settings' });
 
   return renderLanding(main, ctx);
 }
@@ -276,7 +284,6 @@ function renderAll() {
   }
 }
 
-// Initialize language, theme, offline listener, hash router, and service worker
 setLang(getLang());
 applyTheme(getTheme());
 currentPath = parseHash();

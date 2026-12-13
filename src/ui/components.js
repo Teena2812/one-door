@@ -1,6 +1,6 @@
 // Shared accessible UI helpers & icons (no colour-only meaning, 48px+ targets)
-
 import { t } from '../locales/index.js';
+import { addWorkingDays } from '../config/rules.config.js';
 
 export function esc(str) {
   return String(str ?? '')
@@ -72,13 +72,14 @@ export function statusPill(status, labelOverride = null) {
   return `<span class="pill ${cls}">${status === 'Resolved' || status === 'Closed' ? iconCheck() : iconClock()}<span>${esc(text)}</span></span>`;
 }
 
-export function formatSlotDate(inDays, timeText = '') {
-  const todayWord = t('brand.today') || 'Today';
-  const tomorrowWord = t('brand.tomorrow') || 'Tomorrow';
-  if (inDays === 0) return timeText ? `${todayWord}, ${timeText}` : todayWord;
-  if (inDays === 1) return timeText ? `${tomorrowWord}, ${timeText}` : tomorrowWord;
-  const d = new Date(Date.now() + inDays * 86400e3);
-  const str = d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
+// Formats a realistic working-day slot date (skipping weekends & holidays like 25 Dec)
+export function formatSlotDate(workingDaysAhead, timeText = '') {
+  const d = addWorkingDays(new Date(), Number(workingDaysAhead || 0));
+  const now = new Date();
+  const isSameDay = d.toDateString() === now.toDateString();
+  const str = isSameDay
+    ? (t('brand.today') || 'Today')
+    : d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
   return timeText ? `${str}, ${timeText}` : str;
 }
 

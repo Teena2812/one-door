@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { evaluateRules, phqLevel, pickSlotOptions, clockState } from '../src/core/ruleEngine.js';
-import { DEFAULT_CAPACITY } from '../src/config/rules.config.js';
-import { createApprovedCase, findOpenCaseByCategory, mergeIntoExistingCase, resetDemoData } from '../src/core/caseService.js';
+import { evaluateRules, phqLevel, pickSlotOptions, clockState, buildTemplateSummary } from '../src/core/ruleEngine.js';
+import { DEFAULT_CAPACITY, addWorkingDays } from '../src/config/rules.config.js';
+import { createApprovedCase, findOpenCaseByCategory, mergeIntoExistingCase, mergeDuplicateCasesByStaff, resetDemoData } from '../src/core/caseService.js';
 
 test('Rule 1: Safety No, Not sure, or skipped/unknown routes to 1-Critical Duty Crisis Team', () => {
   for (const safety of ['No', 'Not sure', 'unknown', undefined]) {
@@ -50,12 +50,44 @@ test('ServiceNow priority labels only (no Medium)', () => {
   assert.equal(out.priority, '3-Moderate');
 });
 
-test('Full service returns honest earliest slot plus real fallback options', () => {
+test('Full service returns honest earliest slot plus domain-matched fallback options', () => {
   const opts = pickSlotOptions('Academic Advising', '4-Low', DEFAULT_CAPACITY);
   assert.equal(opts[0].team, 'Academic Advising');
-  assert.equal(opts[0].inDays, 12);
-  assert.ok(opts.some((o) => o.kind === 'equivalent' && o.team === 'Wellbeing Advisers'));
+  assert.equal(opts[0].inDays, 8);
+  assert.ok(opts.some((o) => o.kind === 'equivalent' && o.team === 'Disability & Access'));
   assert.ok(opts.some((o) => o.kind === 'self-help'));
+});
+
+test('Working days skip weekends and Christmas Day (25 Dec)', () => {
+  const dec24 = new Date(2026, 11, 24); // Thu 24 Dec 2026
+  const next = addWorkingDays(dec24, 1);
+  // Fri 25 Dec (holiday), Sat 26, Sun 27 -> Mon 28 Dec 2026
+  assert.equal(next.getDate(), 28);
+});
+
+test('Summary includes missed bill, stress, feelings check, safety, and custom words', () => {
+  const lines = buildTemplateSummary({
+    needs: ['Money'],
+    followUps: { Money: { stress: 'Very', missedBill: true } },
+    leavingCourse: true,
+    deadline: 'week',
+    phq: [2, 2, 1, 1],
+    phqAnsweredCount: 4,
+    impact: 'Most days',
+    practicalUrgency: 'yes',
+    safety: 'Yes',
+    contactMethod: 'text',
+    timing: 'morning',
+    barriers: [],
+    extraNote: 'Exams start Monday.',
+  });
+  const joined = lines.join(' ');
+  assert.ok(joined.includes('very stress'));
+  assert.ok(joined.includes('missed a rent or bill'));
+  assert.ok(joined.includes('leaving my course'));
+  assert.ok(joined.includes('feelings check'));
+  assert.ok(joined.includes('feel safe right now'));
+  assert.ok(joined.includes('Exams start Monday.'));
 });
 
 test('Escalation clock turns amber at 75% and red after 100%', () => {
@@ -83,4 +115,17 @@ test('Idempotent approve & duplicate category merge', () => {
   assert.ok(open);
   const merged = mergeIntoExistingCase(open.id, { summaryLines: ['Second money update.'] });
   assert.ok(merged.summary.some((l) => l.includes('Second money update.')));
+
+  const secondCase = createApprovedCase({
+    ...base,
+    idempotencyKey: 'idem-unit-2',
+  });
+  const closedDup = mergeDuplicateCasesByStaff({
+    duplicateCaseId: secondCase.caseRecord.id,
+    survivingCaseId: open.id,
+    actor: 'Asha Rao',
+  });
+  assert.equal(closedDup.status, 'Closed');
+  assert.equal(closedDup.disposition, 'Duplicate');
+  assert.equal(closedDup.mergedInto, open.id);
 });

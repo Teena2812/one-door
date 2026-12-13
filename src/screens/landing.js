@@ -1,10 +1,10 @@
-// Landing page (UI/UX Blueprint §2 — 10 sections, calm, trustworthy, mobile-first + desktop 2-col)
+// Landing page (10 sections, distinct privacy vs how-it-works dialogs, visible FAQ +/- indicator, clear CTA diff)
 import { t, getLang, setLang } from '../locales/index.js';
 import { APP_META, SURGE_CONFIG } from '../config/rules.config.js';
 import { loadDraft, deleteDraft, listAllCases } from '../core/caseService.js';
-import { doorSvg, esc, iconCheck, iconClock, statusPill } from '../ui/components.js';
+import { doorSvg, esc, iconClock, statusPill } from '../ui/components.js';
 
-export function renderLanding(container, { navigate, openUrgent, openHowModal, refresh }) {
+export function renderLanding(container, { navigate, openUrgent, openHowModal, openPrivacyModal, refresh }) {
   const draft = loadDraft();
   const openCount = listAllCases().filter((c) => c.status !== 'Closed').length;
   const surgeActive = openCount >= SURGE_CONFIG.activeQueueThreshold;
@@ -39,7 +39,7 @@ export function renderLanding(container, { navigate, openUrgent, openHowModal, r
         </div>
       ` : ''}
 
-      <!-- Section 2: Hero -->
+      <!-- Hero -->
       <section class="hero-grid" id="landing-hero">
         <div>
           <div class="mobile-door-hero">${doorSvg(true)}</div>
@@ -49,6 +49,7 @@ export function renderLanding(container, { navigate, openUrgent, openHowModal, r
             <button type="button" class="btn-primary" id="hero-start-btn">${esc(t('landing.startCta'))}</button>
             <button type="button" class="btn-text" id="hero-talk-btn">${esc(t('landing.talkCta'))}</button>
           </div>
+          <p class="caption" style="margin-bottom:10px;max-width:56ch;">${esc(t('landing.ctaDiffHint'))}</p>
           <p class="hero-micro">${esc(t('landing.heroMicro'))}</p>
         </div>
 
@@ -82,7 +83,7 @@ export function renderLanding(container, { navigate, openUrgent, openHowModal, r
         </div>
       </section>
 
-      <!-- Section 3: Privacy promise -->
+      <!-- Privacy promise -->
       <section class="landing-section">
         <div class="row-between" style="margin-bottom:20px;">
           <h2 class="student-heading">${esc(t('landing.privacyTitle'))}</h2>
@@ -98,7 +99,7 @@ export function renderLanding(container, { navigate, openUrgent, openHowModal, r
         </div>
       </section>
 
-      <!-- Section 4: How it works -->
+      <!-- How it works -->
       <section class="landing-section">
         <div class="row-between" style="margin-bottom:20px;">
           <h2 class="student-heading">${esc(t('landing.howTitle'))}</h2>
@@ -116,7 +117,7 @@ export function renderLanding(container, { navigate, openUrgent, openHowModal, r
         <button type="button" class="btn-primary" id="mid-start-btn">${esc(t('landing.startCta'))}</button>
       </section>
 
-      <!-- Section 5 & 6: What you will see + What we ask vs never ask -->
+      <!-- What we ask vs never ask -->
       <section class="landing-section">
         <h2 class="student-heading" style="margin-bottom:10px;">${esc(t('landing.seeTitle'))}</h2>
         <p class="muted" style="max-width:64ch;margin-bottom:24px;">${esc(t('landing.seeBody'))}</p>
@@ -136,7 +137,7 @@ export function renderLanding(container, { navigate, openUrgent, openHowModal, r
         </div>
       </section>
 
-      <!-- Section 7 & 8: Honest about waits + Designed carefully -->
+      <!-- Honest about waits + Designed carefully -->
       <section class="landing-section">
         <div class="grid-2">
           <div class="card-subtle">
@@ -152,20 +153,23 @@ export function renderLanding(container, { navigate, openUrgent, openHowModal, r
         </div>
       </section>
 
-      <!-- Section 9: FAQ (first item open) -->
+      <!-- FAQ with visible +/- expand indicator -->
       <section class="landing-section">
         <h2 class="student-heading" style="margin-bottom:20px;">${esc(t('landing.faqTitle'))}</h2>
         <div class="faq-list">
           ${faqs.map((f, idx) => `
             <details class="faq-item"${idx === 0 ? ' open' : ''}>
-              <summary>${esc(f.q)}</summary>
+              <summary>
+                <span>${esc(f.q)}</span>
+                <span class="faq-indicator" aria-hidden="true"></span>
+              </summary>
               <div class="faq-body">${esc(f.a)}</div>
             </details>
           `).join('')}
         </div>
       </section>
 
-      <!-- Section 10: Final CTA and Footer -->
+      <!-- Final CTA & Footer (no bracketed placeholders) -->
       <section class="landing-section" style="padding-bottom:16px;">
         <div class="card-raised" style="padding:28px;margin-bottom:28px;">
           <h2 class="student-heading" style="margin-bottom:8px;">${esc(t('landing.finalTitle'))}</h2>
@@ -200,11 +204,8 @@ export function renderLanding(container, { navigate, openUrgent, openHowModal, r
 
   const startNormal = () => {
     const seenGuide = localStorage.getItem('onedoor_guide_seen') === '1';
-    if (!seenGuide) {
-      navigate('/guide');
-    } else {
-      navigate('/checkin', { quickStart: false, fresh: true });
-    }
+    if (!seenGuide) navigate('/guide');
+    else navigate('/checkin', { quickStart: false, fresh: true });
   };
   const startTalk = () => navigate('/checkin', { quickStart: true, fresh: true });
 
@@ -214,13 +215,11 @@ export function renderLanding(container, { navigate, openUrgent, openHowModal, r
   container.querySelector('#sticky-start-btn')?.addEventListener('click', startNormal);
   container.querySelector('#hero-talk-btn')?.addEventListener('click', startTalk);
   container.querySelector('#final-urgent-btn')?.addEventListener('click', openUrgent);
-  container.querySelector('#privacy-how-btn')?.addEventListener('click', openHowModal);
+  container.querySelector('#privacy-how-btn')?.addEventListener('click', openPrivacyModal);
   container.querySelector('#how-works-modal-btn')?.addEventListener('click', openHowModal);
   container.querySelector('#footer-staff-link')?.addEventListener('click', () => navigate('/login', { tab: 'staff' }));
 
-  container.querySelector('#resume-draft-btn')?.addEventListener('click', () => {
-    navigate('/checkin', { resume: true });
-  });
+  container.querySelector('#resume-draft-btn')?.addEventListener('click', () => navigate('/checkin', { resume: true }));
   container.querySelector('#discard-draft-btn')?.addEventListener('click', () => {
     deleteDraft();
     refresh();
@@ -233,7 +232,6 @@ export function renderLanding(container, { navigate, openUrgent, openHowModal, r
     });
   });
 
-  // Show sticky mobile CTA only once hero CTA scrolls out of view
   const hero = container.querySelector('#landing-hero');
   const sticky = container.querySelector('#mobile-sticky-cta');
   if (hero && sticky && 'IntersectionObserver' in window) {

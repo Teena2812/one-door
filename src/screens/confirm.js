@@ -1,4 +1,4 @@
-// S8 Confirmation + "One thing to do tonight" + Neutral Lock-screen Notification Preview
+// S8 Confirmation + Clear Coordinator + Also-supporting Teams + Identical Next-step Time
 import { t } from '../locales/index.js';
 import { TIPS } from '../config/rules.config.js';
 import { getCaseById } from '../core/caseService.js';
@@ -13,7 +13,8 @@ export function renderConfirm(container, { navigate, routeState = {} }) {
 
   const tipKey = caseRecord.needs?.find((n) => t(`tips.${n}`)) || 'default';
   const tonightTip = t(`tips.${tipKey}`) || TIPS[tipKey] || TIPS.default;
-  const teamStr = caseRecord.teams.join(' & ');
+  const coordinatorTeam = caseRecord.subTasks?.[0]?.team || caseRecord.teams[0] || 'Support Team';
+  const otherTeams = caseRecord.teams.slice(1);
   const methodLabel = t(`checkin.contactOptions.${caseRecord.contactPreference}`) || caseRecord.contactPreference;
 
   container.innerHTML = `
@@ -34,14 +35,19 @@ export function renderConfirm(container, { navigate, routeState = {} }) {
           </button>
         </div>
 
-        <p style="font-size:16px;">
-          ${esc(t('confirm.whoLine', {
-            person: caseRecord.coordinator,
-            team: teamStr,
-            when: caseRecord.nextDateText,
-            method: methodLabel,
-          }))}
-        </p>
+        <div class="stack-8">
+          <p style="font-size:16px;">
+            ${esc(t('confirm.whoLine', {
+              person: caseRecord.coordinator,
+              coordinatorTeam,
+              when: caseRecord.nextDateText,
+              method: methodLabel,
+            }))}
+          </p>
+          ${otherTeams.length > 0 ? `
+            <p class="small muted">${esc(t('confirm.alsoSupporting', { teams: otherTeams.join(', ') }))}</p>
+          ` : ''}
+        </div>
 
         <div class="card stack-8">
           <strong class="small">${esc(t('confirm.tonightTitle'))}</strong>

@@ -1,4 +1,5 @@
 // Staff / Team Lead / Admin Desktop Workspace
+// Enforces role permissions, exact reconciled counts, in-app Break-Glass modal, real duplicate merge, and 12-team capacity.
 import {
   PRIORITIES,
   RULE_MATRIX,
@@ -13,6 +14,7 @@ import {
   acceptCase,
   updateCaseStatus,
   reassignCase,
+  mergeDuplicateCasesByStaff,
   addCaseMessage,
   getSettings,
   updateSettings,
@@ -40,10 +42,9 @@ function formatAge(createdAt) {
   return `${Math.round(hrs / 24)}d`;
 }
 
-export function renderStaffWorkspace(container, { section = 'queue', navigate, refresh }) {
+export function renderStaffWorkspace(container, { section = 'queue', navigate }) {
   const session = getSession();
 
-  // Redirect to login if somehow accessed as student
   if (session.role === 'student') {
     navigate('/login', { tab: 'staff' });
     return;
@@ -59,71 +60,94 @@ export function renderStaffWorkspace(container, { section = 'queue', navigate, r
   let onDuty = true;
   let selectedCaseId = null;
   let breakGlassIds = new Set();
+  let breakGlassCandidate = null;
+  let breakGlassError = '';
   let dryRunResults = null;
+  let resolveDispChoice = null;
   let showTour = localStorage.getItem('onedoor_staff_tour_done') !== '1';
+
+  function baseFiltered(list) {
+    let out = [...list];
+    if (searchQuery.trim()) {
+      const q = searchQuery.trim().toLowerCase();
+      out = out.filter((c) =>
+        c.id.toLowerCase().includes(q) ||
+        c.studentName.toLowerCase().includes(q) ||
+        c.teams.some((t) => t.toLowerCase().includes(q)) ||
+        c.needs.some((n) => n.toLowerCase().includes(q))
+      );
+    }
+    if (filterStatus === 'OPEN') {
+      out = out.filter((c) => c.status !== 'Closed' && c.status !== 'Resolved');
+    } else if (filterStatus !== 'ALL') {
+      out = out.filter((c) => c.status === filterStatus);
+    }
+    if (filterPriority !== 'ALL') {
+      out = out.filter((c) => c.priority === filterPriority);
+    }
+    return out;
+  }
+
+  function applyTabScope(list, tab) {
+    if (tab === 'mine') {
+      return list.filter((c) => c.assignedTo === session.name || c.coordinator === session.name);
+    }
+    if (tab === 'team') {
+      return session.role === 'staff' ? list.filter((c) => (c.teams || []).includes(session.team)) : list;
+    }
+    if (tab === 'unassigned') {
+      const un = list.filter((c) => !c.assignedTo);
+      return session.role === 'staff' ? un.filter((c) => (c.teams || []).includes(session.team)) : un;
+    }
+    return list; // 'all' (Break-glass)
+  }
 
   function getFilteredCases() {
     const settings = getSettings();
-    let list = listAllCases();
+    const all = listAllCases();
+    const filtered = baseFiltered(all);
+    const scoped = applyTabScope(filtered, queueTab);
 
-    if (searchQuery.trim()) {
-      const q = searchQuery.trim().toLowerCase();
-      list = list.filter((c) =>
-        c.id.toLowerCase().includes(q) ||
-        c.studentName.toLowerCase().includes(q) ||
-        c.teams.some((t) => t.toLowerCase().includes(q))
-      );
-    }
-
-    if (filterStatus === 'OPEN') {
-      list = list.filter((c) => c.status !== 'Closed' && c.status !== 'Resolved');
-    } else if (filterStatus !== 'ALL') {
-      list = list.filter((c) => c.status === filterStatus);
-    }
-
-    if (filterPriority !== 'ALL') {
-      list = list.filter((c) => c.priority === filterPriority);
-    }
-
-    if (queueTab === 'mine') {
-      list = list.filter((c) => c.assignedTo === session.name || c.coordinator === session.name);
-    } else if (queueTab === 'team') {
-      if (session.role === 'staff') {
-        list = list.filter((c) => (c.teams || []).includes(session.team));
-      }
-    } else if (queueTab === 'unassigned') {
-      list = list.filter((c) => !c.assignedTo);
-      if (session.role === 'staff') {
-        list = list.filter((c) => (c.teams || []).includes(session.team));
-      }
-    }
-
-    // Sort: priority (1-Critical first), then earliest createdAt / time-to-target (fairness)
-    list.sort((a, b) => {
+    scoped.sort((a, b) => {
       const pa = PRIORITY_RANK[a.priority] ?? 9;
       const pb = PRIORITY_RANK[b.priority] ?? 9;
       if (pa !== pb) return pa - pb;
       return a.targetAt - b.targetAt || a.createdAt - b.createdAt;
     });
 
-    return { list, settings };
+    const tabCounts = {
+      mine: applyTabScope(filtered, 'mine').length,
+      team: applyTabScope(filtered, 'team').length,
+      unassigned: applyTabScope(filtered, 'unassigned').length,
+      all: filtered.length,
+    };
+
+    const sidebarActiveCount = session.role === 'admin'
+      ? 0
+      : applyTabScope(all.filter((c) => c.status !== 'Closed' && c.status !== 'Resolved'), session.role === 'lead' ? 'team' : 'team').length;
+
+    return { list: scoped, settings, tabCounts, sidebarActiveCount };
   }
 
   function openCaseWithGuard(c) {
     if (session.role === 'admin') {
-      showToast('Admin role cannot open student case content by default.');
+      showToast('Admin accounts cannot view student case content by default.');
       return;
     }
     const allowed = canAccessCase(session, c, { breakGlassApproved: breakGlassIds.has(c.id) });
     if (!allowed) {
-      const reason = window.prompt(`Break-glass access: ${c.id} belongs to ${c.teams.join(', ')}. Enter a clinical/operational reason (Team Lead will be alerted):`);
-      if (!reason || !reason.trim()) return;
-      breakGlassIds.add(c.id);
-      logBreakGlassAccess(c.id, session.name, reason.trim());
-      showToast(`Break-glass logged for ${c.id}. Team Lead alerted.`);
+      breakGlassCandidate = c;
+      breakGlassError = '';
+      draw();
+      container.querySelector('#bg-reason-input')?.focus();
+      return;
     }
     selectedCaseId = c.id;
+    resolveDispChoice = c.disposition || 'Resolved';
     draw();
+    setTimeout(() => {
+      container.querySelector('#staff-case-drawer')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }, 30);
   }
 
   function draw() {
@@ -131,11 +155,13 @@ export function renderStaffWorkspace(container, { section = 'queue', navigate, r
     const openCritical = allCases.filter((c) => c.priority === '1-Critical' && c.status !== 'Closed' && c.status !== 'Resolved');
     const settings = getSettings();
     const capMap = getCapacityMap();
+    const isLeadOrAdmin = session.role === 'lead' || session.role === 'admin';
+    const { list, tabCounts, sidebarActiveCount } = getFilteredCases();
+    const isFiltered = Boolean(searchQuery.trim()) || filterPriority !== 'ALL' || filterStatus !== 'OPEN';
 
     let mainHtml = '';
 
     if (activeSection === 'queue') {
-      const { list } = getFilteredCases();
       const selectedCase = selectedCaseId ? getCaseById(selectedCaseId) : null;
       const canShowDrawer = selectedCase && canAccessCase(session, selectedCase, { breakGlassApproved: breakGlassIds.has(selectedCase.id) });
 
@@ -147,6 +173,7 @@ export function renderStaffWorkspace(container, { section = 'queue', navigate, r
               <p class="small muted">Signed in as <strong>${esc(session.name)}</strong> (${esc(session.team)}) · Sorted by ServiceNow priority, then time to target</p>
             </div>
             <div class="row-wrap">
+              <label class="sr-only" for="staff-search">Search case ID, team, or need</label>
               <input id="staff-search" class="input" style="min-height:40px;width:220px;" type="search" placeholder="Search case ID or team" value="${esc(searchQuery)}">
               <button type="button" class="choice-chip${onDuty ? ' selected' : ''}" style="min-height:40px;" id="toggle-duty" aria-pressed="${onDuty}">
                 ${onDuty ? 'On duty' : 'Off duty'}
@@ -178,10 +205,10 @@ export function renderStaffWorkspace(container, { section = 'queue', navigate, r
           <div class="row-between">
             <div class="row-wrap">
               ${session.role !== 'admin' ? `
-                <button type="button" class="choice-chip${queueTab === 'mine' ? ' selected' : ''}" style="min-height:40px;" data-qtab="mine">Mine</button>
-                <button type="button" class="choice-chip${queueTab === 'team' ? ' selected' : ''}" style="min-height:40px;" data-qtab="team">My Team</button>
-                <button type="button" class="choice-chip${queueTab === 'unassigned' ? ' selected' : ''}" style="min-height:40px;" data-qtab="unassigned">Unassigned</button>
-                <button type="button" class="choice-chip${queueTab === 'all' ? ' selected' : ''}" style="min-height:40px;" data-qtab="all">All Teams (Break-glass)</button>
+                <button type="button" class="choice-chip${queueTab === 'mine' ? ' selected' : ''}" style="min-height:40px;" data-qtab="mine">Mine (${tabCounts.mine})</button>
+                <button type="button" class="choice-chip${queueTab === 'team' ? ' selected' : ''}" style="min-height:40px;" data-qtab="team">My Team (${tabCounts.team})</button>
+                <button type="button" class="choice-chip${queueTab === 'unassigned' ? ' selected' : ''}" style="min-height:40px;" data-qtab="unassigned">Unassigned (${tabCounts.unassigned})</button>
+                <button type="button" class="choice-chip${queueTab === 'all' ? ' selected' : ''}" style="min-height:40px;" data-qtab="all">All Teams (${tabCounts.all})</button>
               ` : ''}
             </div>
             <div class="row-wrap">
@@ -205,9 +232,13 @@ export function renderStaffWorkspace(container, { section = 'queue', navigate, r
                   Admin accounts manage rules, targets, and audit logs. Student case content is hidden by default.
                 </div>
               ` : list.length === 0 ? `
-                <div style="padding:36px;text-align:center;" class="stack-8">
-                  <strong>All caught up. Nothing waiting for your team.</strong>
-                  <span class="small muted">Switch to "All Teams" or change filters to inspect other sample cases.</span>
+                <div style="padding:36px;text-align:center;justify-items:center;" class="stack-12">
+                  <strong>${isFiltered ? 'No cases match your search or filters.' : 'All caught up. Nothing waiting for your team.'}</strong>
+                  ${isFiltered ? `
+                    <button type="button" class="btn-secondary" style="min-height:40px;padding:6px 14px;font-size:14px;" id="clear-queue-filters">Clear search &amp; filters</button>
+                  ` : `
+                    <span class="small muted">Switch to "All Teams" or change filters to inspect other sample cases.</span>
+                  `}
                 </div>
               ` : `
                 <table class="queue-table">
@@ -229,18 +260,21 @@ export function renderStaffWorkspace(container, { section = 'queue', navigate, r
                       const clk = clockState(c.createdAt, c.priority, Date.now(), settings.targetHours);
                       const clkClass = clk === 'red' ? 'pill-error' : clk === 'amber' ? 'pill-warning' : 'pill-neutral';
                       const isSel = selectedCaseId === c.id;
+                      const isAccepted = c.status !== 'Received';
                       return `
                         <tr class="queue-row${isSel ? ' selected' : ''}" data-case-id="${esc(c.id)}">
-                          <td>${priorityPill(c.priority)}</td>
-                          <td class="mono" style="font-weight:600;">${esc(c.id)}${c.sample ? ' <span class="caption">(Sample)</span>' : ''}</td>
+                          <td class="nowrap">${priorityPill(c.priority)}</td>
+                          <td class="mono nowrap" style="font-weight:600;">${esc(c.id)}${c.sample ? ' <span class="caption">(Sample)</span>' : ''}</td>
                           <td>${c.needs.map((n) => `<span class="pill pill-neutral" style="margin:1px;">${esc(n)}</span>`).join('')}</td>
-                          <td>${statusPill(c.status)}</td>
-                          <td class="tabular">${esc(formatAge(c.createdAt))}</td>
-                          <td><span class="pill ${clkClass} tabular">${iconClock()}<span>${esc(timeRemainingText(c.targetAt))}</span></span></td>
+                          <td class="nowrap">${statusPill(c.status)}</td>
+                          <td class="tabular nowrap">${esc(formatAge(c.createdAt))}</td>
+                          <td class="nowrap"><span class="pill ${clkClass} tabular">${iconClock()}<span>${esc(timeRemainingText(c.targetAt))}</span></span></td>
                           <td class="small">${esc(c.assignedTo || 'Unassigned')}</td>
-                          <td class="small muted">${esc(c.contactPreference || 'text')}</td>
-                          <td>
-                            ${!c.assignedTo || c.status === 'Received' ? `<button type="button" class="row-accept-btn" data-quick-accept="${esc(c.id)}">Accept</button>` : ''}
+                          <td class="small muted nowrap">${esc(c.contactPreference || 'text')}</td>
+                          <td class="nowrap">
+                            ${!isAccepted
+                              ? `<button type="button" class="row-accept-btn" data-quick-accept="${esc(c.id)}">Accept</button>`
+                              : `<span class="caption">Accepted</span>`}
                           </td>
                         </tr>
                       `;
@@ -250,23 +284,29 @@ export function renderStaffWorkspace(container, { section = 'queue', navigate, r
               `}
             </div>
 
-            ${canShowDrawer ? renderCaseDrawerHtml(selectedCase) : ''}
+            ${canShowDrawer ? renderCaseDrawerHtml(selectedCase, allCases) : ''}
           </div>
         </div>
       `;
     } else if (activeSection === 'capacity') {
+      const canEditAny = isLeadOrAdmin;
       mainHtml = `
         <div class="stack-24">
           <div class="row-between">
             <div>
-              <h1 style="font-size:24px;line-height:32px;" tabindex="-1">Team Capacity &amp; Fallback Ladder</h1>
-              <p class="small muted">Editing open slots or state immediately updates the student-facing earliest date and fallback options.</p>
+              <h1 style="font-size:24px;line-height:32px;" tabindex="-1">12-Team Capacity &amp; Fallback Ladder</h1>
+              <p class="small muted">
+                ${canEditAny
+                  ? 'All 12 university teams shown. Editing open slots updates the student-facing earliest working-day date live.'
+                  : `Showing all 12 teams. As ${esc(session.team)}, you can edit your own team's capacity; other teams are read-only.`}
+              </p>
             </div>
-            <button type="button" class="btn-secondary" style="min-height:42px;padding:6px 14px;font-size:14px;" id="cap-reset-btn">Reset sample capacity</button>
+            ${canEditAny ? `<button type="button" class="btn-secondary" style="min-height:42px;padding:6px 14px;font-size:14px;" id="cap-reset-btn">Reset sample capacity</button>` : ''}
           </div>
 
           <div class="grid-2">
             ${Object.entries(capMap).map(([teamName, cap]) => {
+              const canEditThisTeam = canEditAny || session.team === teamName;
               const badgeCls = cap.state === 'Full' ? 'pill-error' : cap.state === 'Limited' ? 'pill-warning' : 'pill-success';
               return `
                 <article class="card stack-12">
@@ -279,20 +319,22 @@ export function renderStaffWorkspace(container, { section = 'queue', navigate, r
                   <div class="grid-2" style="gap:10px;">
                     <div class="field">
                       <label>Open slots</label>
-                      <input type="number" min="0" max="20" class="input" style="min-height:42px;" data-cap-slots="${esc(teamName)}" value="${cap.openSlots}">
+                      <input type="number" min="0" max="20" class="input" style="min-height:42px;" data-cap-slots="${esc(teamName)}" value="${cap.openSlots}" ${canEditThisTeam ? '' : 'disabled'}>
                     </div>
                     <div class="field">
-                      <label>Earliest slot (days)</label>
-                      <input type="number" min="0" max="30" class="input" style="min-height:42px;" data-cap-days="${esc(teamName)}" value="${cap.nextSlotInDays}">
+                      <label>Earliest slot (working days)</label>
+                      <input type="number" min="0" max="30" class="input" style="min-height:42px;" data-cap-days="${esc(teamName)}" value="${cap.nextSlotInDays}" ${canEditThisTeam ? '' : 'disabled'}>
                     </div>
                   </div>
 
                   <div class="row-between">
-                    <span class="caption">Fallback: ${esc(cap.equivalent || 'Guided self-help & Tele-support')}</span>
-                    <div class="row-wrap">
-                      <button type="button" class="row-accept-btn" data-cap-state="${esc(teamName)}" data-state="Open">Set Open</button>
-                      <button type="button" class="row-accept-btn" data-cap-state="${esc(teamName)}" data-state="Full">Set Full</button>
-                    </div>
+                    <span class="caption">Fallback: ${esc(cap.equivalent || 'Tele-support')}</span>
+                    ${canEditThisTeam ? `
+                      <div class="row-wrap">
+                        <button type="button" class="row-accept-btn" data-cap-state="${esc(teamName)}" data-state="Open">Set Open</button>
+                        <button type="button" class="row-accept-btn" data-cap-state="${esc(teamName)}" data-state="Full">Set Full</button>
+                      </div>
+                    ` : `<span class="caption">Read-only</span>`}
                   </div>
                 </article>
               `;
@@ -330,30 +372,39 @@ export function renderStaffWorkspace(container, { section = 'queue', navigate, r
             <p class="small muted">Rule version: <span class="mono">${esc(settings.ruleVersion)}</span> · Clinician sign-off: <strong>${settings.clinicianApproved ? 'Approved' : 'Pending clinician review'}</strong></p>
           </div>
 
+          ${!isLeadOrAdmin ? `
+            <div class="banner warning">
+              ${iconAlert()}
+              <span>Lead or Admin role required to edit response target times, retention window, or clinician sign-off. View-only mode active for Staff.</span>
+            </div>
+          ` : ''}
+
           <div class="card stack-16">
             <div class="row-between">
-              <strong>Response Target Hours &amp; Retention Policy</strong>
-              <button type="button" class="btn-secondary" style="min-height:40px;padding:4px 12px;font-size:13px;" id="toggle-clinician-signoff">
-                ${settings.clinicianApproved ? 'Mark sign-off pending' : 'Record clinician sign-off (Demo)'}
-              </button>
+              <strong>Response Target Hours &amp; Retention Policy (Lead / Admin only)</strong>
+              ${isLeadOrAdmin ? `
+                <button type="button" class="btn-secondary" style="min-height:40px;padding:4px 12px;font-size:13px;" id="toggle-clinician-signoff">
+                  ${settings.clinicianApproved ? 'Mark sign-off pending' : 'Record clinician sign-off (Demo)'}
+                </button>
+              ` : ''}
             </div>
             <div class="grid-3">
               <div class="field">
-                <label>2-High target (hours)</label>
-                <input id="set-high-hrs" type="number" class="input" style="min-height:42px;" value="${settings.targetHours['2-High']}">
+                <label for="set-high-hrs">2-High target (hours)</label>
+                <input id="set-high-hrs" type="number" class="input" style="min-height:42px;" value="${settings.targetHours['2-High']}" ${isLeadOrAdmin ? '' : 'disabled'}>
               </div>
               <div class="field">
-                <label>3-Moderate target (hours)</label>
-                <input id="set-mod-hrs" type="number" class="input" style="min-height:42px;" value="${settings.targetHours['3-Moderate']}">
+                <label for="set-mod-hrs">3-Moderate target (hours)</label>
+                <input id="set-mod-hrs" type="number" class="input" style="min-height:42px;" value="${settings.targetHours['3-Moderate']}" ${isLeadOrAdmin ? '' : 'disabled'}>
               </div>
               <div class="field">
-                <label>Retention window (days)</label>
-                <input id="set-ret-days" type="number" class="input" style="min-height:42px;" value="${settings.retentionDays}">
+                <label for="set-ret-days">Retention window (days)</label>
+                <input id="set-ret-days" type="number" class="input" style="min-height:42px;" value="${settings.retentionDays}" ${isLeadOrAdmin ? '' : 'disabled'}>
               </div>
             </div>
             <div class="row-between">
               <span class="caption">Students see neutral lock-screen text: "${esc(settings.neutralNotifText)}"</span>
-              <button type="button" class="btn-primary" style="min-height:44px;" id="save-admin-settings">Save settings</button>
+              ${isLeadOrAdmin ? `<button type="button" class="btn-primary" style="min-height:44px;" id="save-admin-settings">Save settings</button>` : ''}
             </div>
           </div>
 
@@ -370,10 +421,10 @@ export function renderStaffWorkspace(container, { section = 'queue', navigate, r
                 <tbody>
                   ${RULE_MATRIX.map((r) => `
                     <tr>
-                      <td class="mono"><strong>${esc(r.id)}</strong></td>
+                      <td class="mono nowrap"><strong>${esc(r.id)}</strong></td>
                       <td class="small">${esc(r.condition)}</td>
                       <td class="small">${esc(r.route)}</td>
-                      <td>${r.priority.startsWith('1-') || r.priority.startsWith('2-') || r.priority.startsWith('3-') || r.priority.startsWith('4-') ? priorityPill(r.priority) : esc(r.priority)}</td>
+                      <td class="nowrap">${r.priority.startsWith('1-') || r.priority.startsWith('2-') || r.priority.startsWith('3-') || r.priority.startsWith('4-') ? priorityPill(r.priority) : esc(r.priority)}</td>
                       <td class="caption">${esc(r.clinicianReview)}</td>
                     </tr>
                   `).join('')}
@@ -394,8 +445,8 @@ export function renderStaffWorkspace(container, { section = 'queue', navigate, r
           </div>
 
           <div class="card stack-12">
-            <strong>Audit Log (recent actions)</strong>
-            <div class="stack-8" style="max-height:240px;overflow-y:auto;">
+            <strong>Audit Log (actor, action, target, timestamp)</strong>
+            <div class="stack-8" style="max-height:260px;overflow-y:auto;">
               ${audit.length === 0 ? '<p class="small muted">No audit entries yet.</p>' : audit.map((a) => `
                 <div class="row-between small" style="border-bottom:1px solid var(--border);padding-bottom:6px;">
                   <span><strong class="mono">${esc(a.action)}</strong> · ${esc(a.actor)} -> ${esc(a.target)} ${a.detail ? `(${esc(a.detail)})` : ''}</span>
@@ -412,10 +463,10 @@ export function renderStaffWorkspace(container, { section = 'queue', navigate, r
       <div class="staff-layout screen-enter">
         <aside class="staff-sidebar" aria-label="Staff navigation">
           <button type="button" class="side-nav-btn" data-staff-nav="queue" aria-current="${activeSection === 'queue' ? 'page' : 'false'}">
-            <span>Queue</span><span class="pill pill-neutral">${allCases.filter((c) => c.status !== 'Closed').length}</span>
+            <span>Queue</span><span class="pill pill-neutral">${sidebarActiveCount}</span>
           </button>
           <button type="button" class="side-nav-btn" data-staff-nav="capacity" aria-current="${activeSection === 'capacity' ? 'page' : 'false'}">
-            <span>Capacity</span>
+            <span>Capacity (12)</span>
           </button>
           <button type="button" class="side-nav-btn" data-staff-nav="directory" aria-current="${activeSection === 'directory' ? 'page' : 'false'}">
             <span>12 Teams</span>
@@ -427,14 +478,44 @@ export function renderStaffWorkspace(container, { section = 'queue', navigate, r
 
         <div class="staff-main">${mainHtml}</div>
       </div>
+
+      ${breakGlassCandidate ? `
+        <div class="sheet-backdrop open" id="bg-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="bg-modal-title">
+          <div class="sheet-panel stack-16">
+            <div class="row-between">
+              <h2 id="bg-modal-title" style="font-size:20px;">Break-glass access required</h2>
+              <button type="button" class="btn-quiet" style="min-height:36px;" id="bg-cancel-x">×</button>
+            </div>
+            <p class="small muted">
+              Case <strong class="mono">${esc(breakGlassCandidate.id)}</strong> belongs to <strong>${esc(breakGlassCandidate.teams.join(', '))}</strong>.
+              Viewing outside your team (${esc(session.team)}) logs your name (${esc(session.name)}), timestamp, and reason to the audit log and alerts the Team Lead.
+            </p>
+            <div class="field">
+              <label for="bg-reason-input">Reason for break-glass access</label>
+              <input id="bg-reason-input" class="input" type="text" placeholder="e.g. Urgent student cross-team check">
+              ${breakGlassError ? `<span class="field-error">${esc(breakGlassError)}</span>` : ''}
+            </div>
+            <div class="row-wrap">
+              <button type="button" class="btn-primary" id="bg-confirm-btn">Confirm break-glass &amp; open case</button>
+              <button type="button" class="btn-secondary" id="bg-cancel-btn">Cancel</button>
+            </div>
+          </div>
+        </div>
+      ` : ''}
     `;
 
     bindEvents();
   }
 
-  function renderCaseDrawerHtml(c) {
+  function renderCaseDrawerHtml(c, allCases) {
+    const isAccepted = c.status !== 'Received';
+    const currentDisp = resolveDispChoice ?? (c.disposition || 'Resolved');
+    const survivingCandidates = allCases.filter((other) => other.id !== c.id && other.status !== 'Closed');
+    const currentTeam = c.coordinatorTeam || c.teams[0] || '';
+    const currentOwnerKey = `${currentTeam}|${c.assignedTo || c.coordinator}`;
+
     return `
-      <aside class="case-drawer" aria-label="Case detail">
+      <aside class="case-drawer" id="staff-case-drawer" aria-label="Case detail">
         <div class="row-between">
           <div>
             <span class="mono" style="font-weight:600;font-size:17px;">${esc(c.id)}</span>
@@ -454,6 +535,7 @@ export function renderStaffWorkspace(container, { section = 'queue', navigate, r
         </div>
 
         <div class="stack-8 small">
+          <div><strong>Next step time:</strong> ${esc(c.nextDateText)}</div>
           <div><strong>How they want to be reached:</strong> ${esc(c.contactPreference || 'text')} (${esc(c.timingPreference || 'anytime')})</div>
           ${c.barriers?.length ? `<div class="row-wrap">${c.barriers.map((b) => `<span class="pill pill-neutral">${esc(b)}</span>`).join('')}</div>` : ''}
           <div><strong>Deadline:</strong> ${esc(c.deadline || 'none')} · <strong>Owner:</strong> ${esc(c.assignedTo || 'Unassigned')}</div>
@@ -466,7 +548,9 @@ export function renderStaffWorkspace(container, { section = 'queue', navigate, r
         </div>
 
         <div class="row-wrap">
-          <button type="button" class="btn-primary" style="min-height:42px;padding:6px 14px;font-size:14px;" id="drawer-accept">Accept</button>
+          ${!isAccepted
+            ? `<button type="button" class="btn-primary" style="min-height:42px;padding:6px 14px;font-size:14px;" id="drawer-accept">Accept</button>`
+            : `<span class="pill pill-success">${iconCheck()}<span>Accepted</span></span>`}
           <select id="drawer-status-sel" class="demo-select" style="min-height:42px;">
             ${['Received', 'Assigned', 'In touch', 'In progress', 'Resolved', 'Closed']
               .filter((s) => ['Received', 'Assigned', 'In touch', 'In progress'].includes(s) || c.status === s)
@@ -476,33 +560,42 @@ export function renderStaffWorkspace(container, { section = 'queue', navigate, r
           <button type="button" class="btn-secondary" style="min-height:42px;padding:6px 12px;font-size:14px;" id="drawer-status-save">Update status</button>
         </div>
 
-        <!-- Reassign with required handover note -->
         <div class="card stack-8" style="padding:12px;">
           <strong class="caption">Reassign (handover note required)</strong>
           <div class="row-wrap">
             <select id="reassign-team" class="demo-select" style="flex:1;">
-              ${SERVICE_DIRECTORY.map((d) => `<option value="${esc(d.name)}|${esc(d.staff[0])}">${esc(d.name)} — ${esc(d.staff[0])}</option>`).join('')}
+              <option value="">Current: ${esc(c.assignedTo || 'Unassigned')} — choose new owner</option>
+              ${SERVICE_DIRECTORY.map((d) => {
+                const val = `${d.name}|${d.staff[0]}`;
+                return `<option value="${esc(val)}"${val === currentOwnerKey ? ' selected' : ''}>${esc(d.name)} — ${esc(d.staff[0])}</option>`;
+              }).join('')}
             </select>
           </div>
           <input id="reassign-note" class="input" style="min-height:40px;" type="text" placeholder="Handover note so student never repeats story...">
           <button type="button" class="btn-secondary" style="min-height:40px;font-size:13px;" id="drawer-reassign-btn">Reassign with note</button>
         </div>
 
-        <!-- Resolve with neutral disposition -->
         <div class="card stack-8" style="padding:12px;">
-          <strong class="caption">Resolve with neutral disposition</strong>
+          <strong class="caption">Resolve / Disposition</strong>
           <div class="row-wrap">
             <select id="resolve-disp" class="demo-select" style="flex:1;">
-              <option value="Resolved">Resolved (help reached student)</option>
-              <option value="Duplicate">Duplicate (merged / covered)</option>
-              <option value="Test / not genuine">Test / not genuine</option>
-              <option value="Unreachable">Unreachable (neutral no-response)</option>
+              <option value="Resolved"${currentDisp === 'Resolved' ? ' selected' : ''}>Resolved (help reached student)</option>
+              <option value="Duplicate"${currentDisp === 'Duplicate' ? ' selected' : ''}>Duplicate (merge into surviving case)</option>
+              <option value="Test / not genuine"${currentDisp === 'Test / not genuine' ? ' selected' : ''}>Test / not genuine</option>
+              <option value="Unreachable"${currentDisp === 'Unreachable' ? ' selected' : ''}>Unreachable (neutral no-response)</option>
             </select>
-            <button type="button" class="btn-primary" style="min-height:40px;padding:6px 14px;font-size:13px;" id="drawer-resolve-btn">Resolve</button>
+            <button type="button" class="btn-primary" style="min-height:40px;padding:6px 14px;font-size:13px;" id="drawer-resolve-btn">Apply</button>
           </div>
+          ${currentDisp === 'Duplicate' && survivingCandidates.length > 0 ? `
+            <div class="stack-8" style="margin-top:4px;">
+              <label class="caption" for="merge-surviving-id">Surviving case to keep &amp; notify student:</label>
+              <select id="merge-surviving-id" class="demo-select">
+                ${survivingCandidates.map((sc) => `<option value="${esc(sc.id)}">${esc(sc.id)} · ${esc(sc.studentName)} (${esc(sc.teams[0])})</option>`).join('')}
+              </select>
+            </div>
+          ` : ''}
         </div>
 
-        <!-- In-app message -->
         <div class="stack-8">
           <strong class="caption">In-app messages</strong>
           <div class="msg-list" style="max-height:140px;">
@@ -519,7 +612,6 @@ export function renderStaffWorkspace(container, { section = 'queue', navigate, r
           </form>
         </div>
 
-        <!-- Append-only history -->
         <div class="stack-8">
           <strong class="caption">Append-only status history</strong>
           <div class="stack-8" style="max-height:140px;overflow-y:auto;">
@@ -553,6 +645,14 @@ export function renderStaffWorkspace(container, { section = 'queue', navigate, r
         try { restored.setSelectionRange(pos, pos); } catch { /* ignore */ }
       }
     });
+
+    container.querySelector('#clear-queue-filters')?.addEventListener('click', () => {
+      searchQuery = '';
+      filterPriority = 'ALL';
+      filterStatus = 'OPEN';
+      draw();
+    });
+
     container.querySelector('#toggle-duty')?.addEventListener('click', () => {
       onDuty = !onDuty;
       draw();
@@ -563,15 +663,46 @@ export function renderStaffWorkspace(container, { section = 'queue', navigate, r
       draw();
     });
     container.querySelector('#open-critical-now')?.addEventListener('click', () => {
-      const crit = listAllCases().find((c) => c.priority === '1-Critical' && c.status !== 'Closed');
+      const crit = listAllCases().find((c) => c.priority === '1-Critical' && c.status !== 'Closed' && c.status !== 'Resolved');
       if (crit) openCaseWithGuard(crit);
     });
     container.querySelector('#staff-reset-demo')?.addEventListener('click', () => {
       resetDemoData();
       resetCapacity();
       selectedCaseId = null;
+      resolveDispChoice = null;
       showToast('Sample cases and capacity reset.');
       draw();
+    });
+
+    // Break-glass modal events
+    container.querySelector('#bg-cancel-btn')?.addEventListener('click', () => {
+      breakGlassCandidate = null;
+      draw();
+    });
+    container.querySelector('#bg-cancel-x')?.addEventListener('click', () => {
+      breakGlassCandidate = null;
+      draw();
+    });
+    container.querySelector('#bg-confirm-btn')?.addEventListener('click', () => {
+      const reason = container.querySelector('#bg-reason-input')?.value.trim();
+      if (!reason) {
+        breakGlassError = 'Please enter a reason to record in the audit log.';
+        draw();
+        return;
+      }
+      const targetCase = breakGlassCandidate;
+      breakGlassIds.add(targetCase.id);
+      logBreakGlassAccess(targetCase.id, session.name, reason);
+      breakGlassCandidate = null;
+      breakGlassError = '';
+      selectedCaseId = targetCase.id;
+      resolveDispChoice = targetCase.disposition || 'Resolved';
+      showToast(`Break-glass logged for ${targetCase.id}. Team Lead alerted.`);
+      draw();
+      setTimeout(() => {
+        container.querySelector('#staff-case-drawer')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      }, 30);
     });
 
     container.querySelectorAll('[data-qtab]').forEach((b) => {
@@ -610,6 +741,7 @@ export function renderStaffWorkspace(container, { section = 'queue', navigate, r
     // Drawer actions
     container.querySelector('#close-drawer')?.addEventListener('click', () => {
       selectedCaseId = null;
+      resolveDispChoice = null;
       draw();
     });
     container.querySelector('#drawer-accept')?.addEventListener('click', () => {
@@ -627,6 +759,10 @@ export function renderStaffWorkspace(container, { section = 'queue', navigate, r
     });
     container.querySelector('#drawer-reassign-btn')?.addEventListener('click', () => {
       const val = container.querySelector('#reassign-team')?.value || '';
+      if (!val) {
+        showToast('Choose a new team/owner first.');
+        return;
+      }
       const [newTeam, newOwner] = val.split('|');
       const handoverNote = container.querySelector('#reassign-note')?.value.trim();
       if (!handoverNote) {
@@ -637,8 +773,28 @@ export function renderStaffWorkspace(container, { section = 'queue', navigate, r
       showToast(`Reassigned to ${newOwner}`);
       draw();
     });
+    container.querySelector('#resolve-disp')?.addEventListener('change', (e) => {
+      resolveDispChoice = e.target.value;
+      draw();
+    });
     container.querySelector('#drawer-resolve-btn')?.addEventListener('click', () => {
       const disp = container.querySelector('#resolve-disp')?.value || 'Resolved';
+      resolveDispChoice = disp;
+
+      if (disp === 'Duplicate') {
+        const survivingId = container.querySelector('#merge-surviving-id')?.value;
+        if (survivingId) {
+          mergeDuplicateCasesByStaff({
+            duplicateCaseId: selectedCaseId,
+            survivingCaseId: survivingId,
+            actor: session.name,
+          });
+          showToast(`Merged ${selectedCaseId} into surviving case ${survivingId}.`);
+          draw();
+          return;
+        }
+      }
+
       const prevStatus = getCaseById(selectedCaseId)?.status || 'In progress';
       updateCaseStatus(selectedCaseId, {
         status: 'Resolved',
@@ -687,7 +843,7 @@ export function renderStaffWorkspace(container, { section = 'queue', navigate, r
         updateTeamCapacity(team, {
           state: st,
           openSlots: st === 'Full' ? 0 : 6,
-          nextSlotInDays: st === 'Full' ? 12 : 1,
+          nextSlotInDays: st === 'Full' ? 8 : 1,
         });
         showToast(`${team} set to ${st} — student Plan screen updated live.`);
         draw();
@@ -699,7 +855,7 @@ export function renderStaffWorkspace(container, { section = 'queue', navigate, r
       draw();
     });
 
-    // Admin settings actions
+    // Admin settings actions (Lead / Admin only)
     container.querySelector('#toggle-clinician-signoff')?.addEventListener('click', () => {
       const s = getSettings();
       updateSettings({ clinicianApproved: !s.clinicianApproved }, session.name);
@@ -728,18 +884,17 @@ export function renderStaffWorkspace(container, { section = 'queue', navigate, r
     });
   }
 
-  // Keyboard shortcuts (j, k, a, r)
   function onKeyDown(e) {
     if (activeSection !== 'queue') return;
     if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) return;
-    const { list } = getFilteredCases();
-    if (!list.length) return;
-    const idx = list.findIndex((c) => c.id === selectedCaseId);
+    const { list: qList } = getFilteredCases();
+    if (!qList.length) return;
+    const idx = qList.findIndex((c) => c.id === selectedCaseId);
     if (e.key === 'j') {
-      const next = list[Math.min(list.length - 1, idx + 1)];
+      const next = qList[Math.min(qList.length - 1, idx + 1)];
       if (next) openCaseWithGuard(next);
     } else if (e.key === 'k') {
-      const prev = list[Math.max(0, idx - 1)];
+      const prev = qList[Math.max(0, idx - 1)];
       if (prev) openCaseWithGuard(prev);
     } else if (e.key === 'a' && selectedCaseId) {
       acceptCase(selectedCaseId, session.name);

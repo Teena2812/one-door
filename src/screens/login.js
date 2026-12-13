@@ -1,35 +1,68 @@
-// Unified Login & Verification Screen (Student SSO/OTP, Staff SSO+MFA, Lead/Admin SSO+MFA)
+// Unified Login & Verification Screen (Persistent Plan Context Banner + Honest Demo-Code Labels)
 import { t } from '../locales/index.js';
 import { SERVICE_DIRECTORY } from '../config/rules.config.js';
+import { loadDraft } from '../core/caseService.js';
 import {
   verifyStudentIdentity,
   signInStudentSSO,
   signInStaff,
   signInLeadOrAdmin,
 } from '../core/identityService.js';
-import { esc, showToast } from '../ui/components.js';
+import { esc, iconCheck, showToast } from '../ui/components.js';
 
 export function renderLogin(container, { navigate, routeState = {}, onAuthSuccess }) {
-  let activeTab = routeState.tab || 'student'; // 'student' | 'staff' | 'lead'
+  let activeTab = routeState.tab || 'student';
   let otpSent = false;
   let errorMsg = '';
   let contactValue = '';
 
-  const pendingApprove = Boolean(routeState.returnToApprove);
+  const draft = loadDraft();
+  const pendingApproval = routeState.pendingApproval || draft?.pendingApproval || null;
+  const pendingApprove = Boolean(routeState.returnToApprove || pendingApproval);
+
+  function resumePendingApproval() {
+    if (typeof routeState.onVerified === 'function') {
+      routeState.onVerified();
+    } else if (draft?.answers) {
+      navigate('/summary', {
+        answers: draft.answers,
+        excludedTeams: draft.excludedTeams || [],
+        summaryLines: draft.summaryLines,
+        draftRef: draft.draftRef,
+        idempotencyKey: draft.idempotencyKey,
+        autoApproveAfterVerify: true,
+      });
+    } else {
+      navigate('/case');
+    }
+  }
 
   function draw() {
     container.innerHTML = `
-      <div class="checkin-shell screen-enter" style="max-width:520px;padding-top:28px;">
+      <div class="checkin-shell screen-enter" style="max-width:540px;padding-top:28px;">
         <div class="card-raised stack-24" style="padding:28px;">
+          ${pendingApproval ? `
+            <div class="banner info" role="status">
+              ${iconCheck()}
+              <div class="stack-8">
+                <strong>${esc(t('login.pendingBannerTitle', { ref: pendingApproval.draftRef }))}</strong>
+                <span>${esc(t('login.pendingBannerBody', {
+                  teams: (pendingApproval.teams || []).join(', '),
+                  coordinator: pendingApproval.coordinator || 'Support team',
+                }))}</span>
+              </div>
+            </div>
+          ` : ''}
+
           <div class="stack-8">
             <h1 class="student-heading" style="font-size:28px;line-height:36px;" tabindex="-1">${esc(t('login.title'))}</h1>
             <p class="small muted">${esc(t('login.subtitle'))}</p>
           </div>
 
           <div class="segmented-row" role="tablist" aria-label="Sign in role">
-            <button type="button" role="tab" class="choice-chip" style="justify-content:center;" data-tab="student" aria-selected="${activeTab === 'student'}" aria-pressed="${activeTab === 'student'}">${esc(t('login.roleStudent'))}</button>
-            <button type="button" role="tab" class="choice-chip" style="justify-content:center;" data-tab="staff" aria-selected="${activeTab === 'staff'}" aria-pressed="${activeTab === 'staff'}">${esc(t('login.roleStaff'))}</button>
-            <button type="button" role="tab" class="choice-chip" style="justify-content:center;" data-tab="lead" aria-selected="${activeTab === 'lead'}" aria-pressed="${activeTab === 'lead'}">${esc(t('login.roleLead'))}</button>
+            <button type="button" role="tab" class="choice-chip seg-rect" style="justify-content:center;" data-tab="student" aria-selected="${activeTab === 'student'}" aria-pressed="${activeTab === 'student'}">${esc(t('login.roleStudent'))}</button>
+            <button type="button" role="tab" class="choice-chip seg-rect" style="justify-content:center;" data-tab="staff" aria-selected="${activeTab === 'staff'}" aria-pressed="${activeTab === 'staff'}">${esc(t('login.roleStaff'))}</button>
+            <button type="button" role="tab" class="choice-chip seg-rect" style="justify-content:center;" data-tab="lead" aria-selected="${activeTab === 'lead'}" aria-pressed="${activeTab === 'lead'}">${esc(t('login.roleLead'))}</button>
           </div>
 
           ${errorMsg ? `<div class="banner error" role="alert"><span>${esc(errorMsg)}</span></div>` : ''}
@@ -69,6 +102,7 @@ export function renderLogin(container, { navigate, routeState = {}, onAuthSucces
               <div class="field">
                 <label for="staff-mfa">${esc(t('login.mfaLabel'))}</label>
                 <input id="staff-mfa" class="input mono" type="text" inputmode="numeric" maxlength="6" value="654321">
+                <span class="helper">${esc(t('login.mfaHint'))}</span>
               </div>
               <button type="button" class="btn-primary btn-full" id="btn-staff-signin">${esc(t('login.staffSignInBtn'))}</button>
             </div>
@@ -87,6 +121,7 @@ export function renderLogin(container, { navigate, routeState = {}, onAuthSucces
               <div class="field">
                 <label for="lead-mfa">${esc(t('login.mfaLabel'))}</label>
                 <input id="lead-mfa" class="input mono" type="text" inputmode="numeric" maxlength="6" value="654321">
+                <span class="helper">${esc(t('login.mfaHint'))}</span>
               </div>
               <button type="button" class="btn-primary btn-full" id="btn-lead-signin">${esc(t('login.leadSignInBtn'))}</button>
             </div>
@@ -112,18 +147,15 @@ export function renderLogin(container, { navigate, routeState = {}, onAuthSucces
     container.querySelector('#btn-stu-sso')?.addEventListener('click', () => {
       signInStudentSSO();
       onAuthSuccess?.();
-      if (pendingApprove && typeof routeState.onVerified === 'function') {
-        routeState.onVerified();
-      } else {
-        navigate('/case');
-      }
+      if (pendingApprove) resumePendingApproval();
+      else navigate('/case');
     });
 
     container.querySelector('#btn-send-otp')?.addEventListener('click', () => {
       contactValue = container.querySelector('#stu-contact')?.value.trim() || 'aarav.sharma@uni.edu';
       otpSent = true;
       errorMsg = '';
-      showToast('Demo OTP sent (use 123456)');
+      showToast(t('login.otpSentToast'));
       draw();
     });
 
@@ -136,11 +168,8 @@ export function renderLogin(container, { navigate, routeState = {}, onAuthSucces
         return;
       }
       onAuthSuccess?.();
-      if (pendingApprove && typeof routeState.onVerified === 'function') {
-        routeState.onVerified();
-      } else {
-        navigate('/case');
-      }
+      if (pendingApprove) resumePendingApproval();
+      else navigate('/case');
     });
 
     container.querySelector('#btn-staff-signin')?.addEventListener('click', () => {
